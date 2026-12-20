@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: jdbc:mysql://${EMS_DB_HOST:127.0.0.1}:${EMS_DB_PORT:3306}/${EMS_DB_NAME:ems}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${EMS_DB_USER:ems}
+    password: ${EMS_DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+
+ems:
+  auth:
+    mode: db
+  jwt:
+    secret: ${EMS_JWT_SECRET}
+  upload:
+    dir: ${EMS_UPLOAD_DIR:/data/ems/uploads}
+
+springdoc:
+  api-docs:
+    enabled: true
+
+logging:
+  level:
+    com.ems: info

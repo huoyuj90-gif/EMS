@@ -1,0 +1,105 @@
+# EMS · 设备维修管理系统
+
+面向独立制造工厂的设备全生命周期与维修业务系统：报修、工单、预防性维护、备件领用与维修数据统计。
+
+- 后端：Java 17 + Spring Boot 3.3 + MyBatis-Plus + MySQL 8（模块化单体，单 JAR）
+- 前端：Vue 3 + TypeScript + Element Plus + Pinia + Vite
+- 部署：Linux 单实例，Nginx 静态资源 + `/api` 反代，`systemd` 托管 jar
+- 不引入 Redis / MQ / 微服务
+
+设计文档是唯一事实来源，见 `docs/`：
+
+| 文档 | 内容 |
+|---|---|
+| `docs/设备维修管理系统-开发文档.md` | 业务规则、角色权限、功能范围、验收清单（AC-01~19） |
+| `docs/design/01-系统架构设计.md` | 模块划分、依赖方向、横切设计、部署 |
+| `docs/design/02-数据库设计.md` | 表结构、枚举字典、索引、事务边界 |
+| `docs/design/03-接口设计.md` | 接口契约与错误语义 |
+| `docs/design/04-核心业务模块设计.md` | 状态机、自动派工、设备状态重算、统计 SQL |
+| `docs/design/05-页面与交互设计.md` | 路由、页面、操作可见性矩阵、H5 |
+| `docs/design/06-开发任务拆分.md` | M0~M5 任务与排期 |
+| `docs/design/schema.sql` | 建表脚本（19 张表） |
+
+## 目录结构
+
+```
+ems-common        统一响应 / 异常 / 枚举 / JWT / UserContext / 编号生成
+ems-system        用户、车间、字典、登录鉴权
+ems-equipment     位置、分类、设备台账、二维码、设备状态重算
+ems-schedule      值班排班、轮询游标
+ems-spare         备件、库存、领用、流水
+ems-repair        报修、补充报修、工单、设备锁、自动派工、通知
+ems-stat          统计报表（只读，允许跨表 SELECT）
+ems-pm            预防性维护（V1.1，V1.0 不启用）
+ems-application   启动类、配置、拦截器注册、定时任务（唯一可执行模块）
+ems-web           Vue 3 前端（独立 npm 工程）
+```
+
+依赖方向（编译期强制，禁止反向）：`ems-common ← 所有`；`ems-system ← 其余业务模块`；`ems-equipment` 不得依赖 `ems-repair`；`ems-repair` 通过接口调用 `ems-schedule`、`ems-spare`。
+
+## 本地启动
+
+### 1. 后端
+
+```bash
+# 编译 + 单测
+mvn -q clean package
+
+# 运行（dev 默认 demo 认证，无需数据库即可登录）
+java -jar ems-application/target/ems-application.jar
+# 或
+mvn -pl ems-application -am spring-boot:run
+```
+
+- 默认端口 `8080`，Swagger UI：`http://127.0.0.1:8080/swagger-ui.html`
+- 健康检查：`curl http://127.0.0.1:8080/api/auth/login -d '{"username":"admin","password":"123456"}' -H "Content-Type: application/json"`
+
+### 2. 数据库（可选，切到真实鉴权时需要）
+
+```bash
+mysql -uroot -p < docs/design/schema.sql
+```
+
+然后以数据库模式启动：
+
+```bash
+export EMS_AUTH_MODE=db
+export EMS_DB_USER=root EMS_DB_PASSWORD=你的密码
+java -jar ems-application/target/ems-application.jar --spring.profiles.active=dev
+```
+
+首次启动会自动写入最小种子（2 个车间 + 维修班组 + 7 个演示账号，`DevSeedRunner`）；完整演示数据（设备、备件、排班、历史工单）属 M4 的 T56。
+
+### 3. 前端
+
+```bash
+cd ems-web
+npm install
+npm run dev     # http://127.0.0.1:5173 ，/api 已代理到 8080
+npm run build   # 产物 dist/，生产由 Nginx 托管
+```
+
+## 演示账号
+
+密码统一 `123456`（与开发文档 9.1 一致）：
+
+| 账号 | 角色 | 车间 |
+|---|---|---|
+| admin | 系统管理员 | — |
+| equip | 设备管理员 | — |
+| tech01 / tech02 | 维修技术员 | 维修班组 |
+| op01 | 生产人员 | 一车间 |
+| sup01 | 生产人员 + 主管 | 一车间 |
+| op02 | 生产人员 | 二车间 |
+
+## 当前进度
+
+| 里程碑 | 状态 | 说明 |
+|---|---|---|
+| M0 工程骨架 | 已完成 | 9 个 Maven 模块、通用层与单测、JWT 拦截与 `@RequireRole`、前端脚手架、登录与主布局 |
+| M1 系统管理与设备台账 | 待启动 | AC-01~03 |
+| M2 报修与工单 | 待启动 | AC-04~08 |
+| M3 备件与补充报修 | 待启动 | AC-09~15 |
+| M4 报表与部署 | 待启动 | AC-16~19 |
+
+M0 的认证有两种模式：`EMS_AUTH_MODE=demo`（默认，dev，用 `application-dev.yml` 里的演示账号，不查库）与 `db`（查 `sys_user` + BCrypt）。生产 profile 强制 `db`，避免绕过数据库鉴权。

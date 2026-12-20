@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.ems</groupId>
+        <artifactId>ems</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>ems-spare</artifactId>
+    <name>ems-spare</name>
+    <description>备件台账、库存、领用、流水</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.ems</groupId>
+            <artifactId>ems-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.ems</groupId>
+            <artifactId>ems-system</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+        </dependency>
+    </dependencies>
+</project>

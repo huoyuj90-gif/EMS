@@ -45,7 +45,7 @@ ems-web           Vue 3 前端（独立 npm 工程）
 # 编译 + 单测
 mvn -q clean package
 
-# 运行（dev 默认 demo 认证，无需数据库即可登录）
+# 运行（dev 默认 db 认证，需先启动 MySQL；无库演示用 EMS_AUTH_MODE=demo）
 java -jar ems-application/target/ems-application.jar
 # 或
 mvn -pl ems-application -am spring-boot:run
@@ -54,21 +54,25 @@ mvn -pl ems-application -am spring-boot:run
 - 默认端口 `8080`，Swagger UI：`http://127.0.0.1:8080/swagger-ui.html`
 - 健康检查：`curl http://127.0.0.1:8080/api/auth/login -d '{"username":"admin","password":"123456"}' -H "Content-Type: application/json"`
 
-### 2. 数据库（可选，切到真实鉴权时需要）
+### 2. 数据库
 
-```bash
-mysql -uroot -p < docs/design/schema.sql
+本机已装 MySQL 8.4（免安装版，数据目录 `C:\Users\Lenovo\tools\mysql-data`，配置 `C:\Users\Lenovo\tools\mysql-ems.ini`）。**没有注册 Windows 服务**（注册需管理员），按需启停：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/db-start.ps1   # 启动，127.0.0.1:3306
+powershell -ExecutionPolicy Bypass -File scripts/db-init.ps1    # 建库（执行 docs/design/schema.sql，19 张表）
+powershell -ExecutionPolicy Bypass -File scripts/db-stop.ps1    # 停止
 ```
 
-然后以数据库模式启动：
+连接信息：`root / 123456`（仅本机开发用，生产必须换）。若想开机自启，用管理员 PowerShell 执行：
 
-```bash
-export EMS_AUTH_MODE=db
-export EMS_DB_USER=root EMS_DB_PASSWORD=你的密码
-java -jar ems-application/target/ems-application.jar --spring.profiles.active=dev
+```powershell
+& 'C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe' --install MySQL84 --defaults-file="C:\Users\Lenovo\tools\mysql-ems.ini"
 ```
 
-首次启动会自动写入最小种子（2 个车间 + 维修班组 + 7 个演示账号，`DevSeedRunner`）；完整演示数据（设备、备件、排班、历史工单）属 M4 的 T56。
+**认证模式**：dev 默认 `db`（查 `sys_user` + BCrypt）。想跳过数据库演示，设 `EMS_AUTH_MODE=demo`，用 `application-dev.yml` 里的 7 个演示账号。
+
+首次以 `db` 模式启动会自动写入最小种子（2 个车间 + 维修班组 + 7 个账号，`DevSeedRunner`，幂等）；完整演示数据（设备、备件、排班、历史工单）属 M4 的 T56。
 
 ### 3. 前端
 

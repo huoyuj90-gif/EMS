@@ -16,8 +16,8 @@ mybatis-plus:
 
 ems:
   auth:
-    # demo=用下方演示账号（不查库）；db=查 sys_user（需先执行 db/schema.sql）
-    mode: ${EMS_AUTH_MODE:demo}
+    # db=查 sys_user（默认，需先执行 docs/design/schema.sql）；demo=用下方演示账号，不查库
+    mode: ${EMS_AUTH_MODE:db}
     demo-users:
       - id: 1
         username: admin

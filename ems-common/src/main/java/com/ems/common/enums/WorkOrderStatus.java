@@ -11,7 +11,7 @@ import java.util.List;
 public enum WorkOrderStatus implements CodedEnum {
 
     PENDING("待派工"),
-    ASSIGNED("待接单"),
+    ASSIGNED("已派工"),
     IN_PROGRESS("维修中"),
     WAITING_CONFIRM("待确认"),
     CLOSED("已关闭"),

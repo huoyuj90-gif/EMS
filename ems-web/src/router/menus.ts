@@ -72,24 +72,24 @@ export const menuTree: MenuNode[] = [
     name: 'workorder-list',
     title: '工单管理',
     icon: 'Tools',
-    roles: ['EQUIP_MANAGER', 'ADMIN', 'OPERATOR'],
-    milestone: 'M2'
+    component: 'workorder-list',
+    roles: ['EQUIP_MANAGER', 'ADMIN', 'OPERATOR']
   }),
   leaf({
     path: '/workorder/my',
     name: 'workorder-my',
     title: '我的工单',
     icon: 'Tickets',
-    roles: ['TECHNICIAN'],
-    milestone: 'M2'
+    component: 'workorder-my',
+    roles: ['TECHNICIAN']
   }),
   leaf({
     path: '/repair/list',
     name: 'repair-list',
     title: '报修单',
     icon: 'Document',
-    roles: ['EQUIP_MANAGER', 'ADMIN', 'OPERATOR'],
-    milestone: 'M2'
+    component: 'repair-list',
+    roles: ['EQUIP_MANAGER', 'ADMIN', 'OPERATOR']
   }),
   leaf({
     path: '/supplement/list',
@@ -104,8 +104,8 @@ export const menuTree: MenuNode[] = [
     name: 'schedule',
     title: '值班排班',
     icon: 'Calendar',
-    roles: ['EQUIP_MANAGER', 'ADMIN'],
-    milestone: 'M2'
+    component: 'schedule',
+    roles: ['EQUIP_MANAGER', 'ADMIN']
   }),
   {
     kind: 'group',

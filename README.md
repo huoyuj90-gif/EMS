@@ -102,7 +102,7 @@ npm run build   # 产物 dist/，生产由 Nginx 托管
 |---|---|---|
 | M0 工程骨架 | 已完成 | 9 个 Maven 模块、通用层与单测、JWT 拦截与 `@RequireRole`、前端脚手架、登录与主布局 |
 | M1 系统管理与设备台账 | 已完成 | 用户/车间/字典 CRUD、停用账号即时失效、`/api/meta/*`、三级位置树、设备分类、设备台账 + 二维码 + 扫码、设备状态接口；AC-01~03 实测 68/68 通过 |
-| M2 报修与工单 | 待启动 | AC-04~08 |
+| M2 报修与工单 | 已完成 | 值班排班 + 轮询游标、扫码报修 + 设备锁、自动派工、工单状态机（派工/转派/接单/取消）、报修单与撤销、站内信落库；AC-04~08 实测 80/80 通过 |
 | M3 备件与补充报修 | 待启动 | AC-09~15 |
 | M4 报表与部署 | 待启动 | AC-16~19 |
 
@@ -132,3 +132,46 @@ M1 前端页面（菜单按角色动态生成，见 `ems-web/src/router/menus.ts
 | `/profile` | 个人中心 / 修改密码 | 全部 |
 
 设备维护（新增 / 编辑 / 状态流转 / 删除 / 二维码下载）仅对 `EQUIP_MANAGER` 开放，ADMIN 为只读，与《05》§4 的可见性矩阵一致。
+
+## M2 验收
+
+```powershell
+pwsh -NoProfile -File scripts/api-smoke-m2.ps1
+# 与 M1 脚本一样逐条 [PASS]/[FAIL]；脚本会重置 rp_*、站内信、当日游标并重建本周排班（仅供本地 dev 库）
+```
+
+覆盖 AC-04~AC-08 共 80 个断言：
+
+| 验收项 | 关键断言 |
+|---|---|
+| AC-04 扫码报修 | 提交成功返回 `BX`/`GD` 单号，设备状态转维修中（勾选停机），锁记录与照片落库，缺描述 400 |
+| AC-05 设备锁 | 重复报修 409 且带已有工单号；两账号并发只成一张；取消后锁同事务删除、可再次报修 |
+| AC-06 自动派工 | 并列轮询依次 3→4→3；负载优先（tech01=2 / tech02=0 时派 tech02）；人工转派不动游标；游标在末位回绕到最小 ID；无排班 → 待派工 + 设备管理员站内信 |
+| AC-07 人工调度 | 待派工指派后已派工、转派保持状态并通知新技术员、转给本人 400、技术员派工 403 |
+| AC-08 接单与超时 | 本人接单 → 维修中并记 `acceptedAt`；紧急单超 2h 置顶标红且 `overdue=true`，一般单不标红；跨车间数据隔离 |
+
+M2 新增后端接口（前缀 `/api`）：
+
+| 分组 | 接口 |
+|---|---|
+| 排班 | `GET /schedules?startDate&endDate`、`GET /schedules/today`、`POST /schedules`、`DELETE /schedules/{id}`、`POST /schedules/copy`（EQUIP_MANAGER） |
+| 报修 | `POST /repairs`（OPERATOR）、`GET /repairs`、`GET /repairs/my`、`GET /repairs/{id}`、`POST /repairs/{id}/cancel` |
+| 工单 | `GET /work-orders`、`GET /work-orders/my`、`GET /work-orders/{id}`、`POST /work-orders/{id}/assign|reassign`（EQUIP_MANAGER）、`/accept`（TECHNICIAN 本人）、`/cancel` |
+| 站内信 | `GET /notifications`、`GET /notifications/unread-count`、`POST /notifications/{id}/read`、`POST /notifications/read-all` |
+| 上传 | `POST /files/upload`（≤5MB、JPG/PNG，回读 `/uploads/**`） |
+
+M2 前端页面：
+
+| 路由 | 页面 | 可见角色 |
+|---|---|---|
+| `/workorder/list` | 工单列表：超时行浅红置顶 + ❗/「超时」标签（30 秒本地重算）、筛选、派工/转派/接单/取消 | ADMIN、EQUIP_MANAGER、OPERATOR |
+| `/workorder/my` | 我的工单（同一张表，仅本人） | TECHNICIAN |
+| `/workorder/:id` | 工单详情：基本信息 / 设备 / 补充说明 / 时间线 + 操作矩阵（派工、转派、接单、取消并选择设备是否恢复） | 按数据范围 |
+| `/repair/list` | 报修单列表 + 撤销，可切「我的报修」 | ADMIN、EQUIP_MANAGER、OPERATOR |
+| `/schedule` | 排班周视图：上周/本周/下周、单元格增删、批量排班、按周复制、今日高亮 | ADMIN（只读）、EQUIP_MANAGER |
+| `/h5/repair?code=…` | 扫码报修（设备卡片 / 已有工单摘要 + 补充报修入口 / 表单 + 照片上传 + 409 引导） | 登录用户（提交需 OPERATOR） |
+| `/h5/my` | 我的报修（移动端卡片列表 + 撤销） | 登录用户 |
+
+自动派工口径见《04》第 2 节：当日无值班 → 工单保持 `PENDING` 并给全部设备管理员发站内信；否则在「在手单量最少」的并列集合里按 `sch_dispatch_cursor` 轮询，游标无论是否并列都会推进，人工派工/转派不推进。
+
+演示数据（`DevSeedRunner`）会在启动时补齐「今天起 7 天 tech01 / tech02 值班」，保证首次进入即可复现自动派工。

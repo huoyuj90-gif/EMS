@@ -8,6 +8,10 @@ const viewRegistry: Record<string, RouteRecordRaw['component']> = {
   'equipment-list': () => import('@/views/equipment/EquipmentListView.vue'),
   'equipment-location': () => import('@/views/equipment/LocationView.vue'),
   'equipment-category': () => import('@/views/equipment/CategoryView.vue'),
+  'workorder-list': () => import('@/views/workorder/WorkOrderListView.vue'),
+  'workorder-my': () => import('@/views/workorder/WorkOrderListView.vue'),
+  'repair-list': () => import('@/views/repair/RepairListView.vue'),
+  schedule: () => import('@/views/schedule/ScheduleView.vue'),
   'system-users': () => import('@/views/system/UserListView.vue'),
   'system-depts': () => import('@/views/system/DeptView.vue'),
   'system-dicts': () => import('@/views/system/DictView.vue'),
@@ -52,8 +56,26 @@ const routes: RouteRecordRaw[] = [
         name: 'equipment-detail',
         component: () => import('@/views/equipment/EquipmentDetailView.vue'),
         meta: { title: '设备详情' }
+      },
+      {
+        path: 'workorder/:id(\\d+)',
+        name: 'workorder-detail',
+        component: () => import('@/views/workorder/WorkOrderDetailView.vue'),
+        meta: { title: '工单详情' }
       }
     ]
+  },
+  {
+    path: '/h5/repair',
+    name: 'h5-repair',
+    component: () => import('@/views/h5/H5RepairView.vue'),
+    meta: { title: '设备报修' }
+  },
+  {
+    path: '/h5/my',
+    name: 'h5-my',
+    component: () => import('@/views/h5/H5MyRepairView.vue'),
+    meta: { title: '我的报修' }
   },
   {
     path: '/:pathMatch(.*)*',

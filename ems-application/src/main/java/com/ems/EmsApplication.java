@@ -12,8 +12,10 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableScheduling
 @MapperScan({
         "com.ems.system.mapper",
-        "com.ems.equipment.mapper"
-        // 后续里程碑按模块追加：schedule / spare / repair / stat / pm
+        "com.ems.equipment.mapper",
+        "com.ems.schedule.mapper",
+        "com.ems.repair.mapper"
+        // 后续里程碑按模块追加：spare / stat / pm
 })
 public class EmsApplication {
 

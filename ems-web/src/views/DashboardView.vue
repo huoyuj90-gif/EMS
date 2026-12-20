@@ -39,18 +39,18 @@ const milestones = [
 
 const todos = computed(() => {
   if (auth.isAdmin) {
-    return ['M2：报修单与工单列表', 'M2：值班排班与自动派工', 'M4：统计报表与部署']
+    return ['M3：备件台账与领用', 'M3：补充报修与审批', 'M4：统计报表与部署']
   }
   if (auth.user?.role === 'EQUIP_MANAGER') {
-    return ['M2：设备状态与停机登记', 'M2：值班排班与人工派工', 'M2：工单超时监控']
+    return ['M3：报完成与停机时长', 'M3：备件库存调整', 'M3：补充报修代行']
   }
   if (auth.user?.role === 'TECHNICIAN') {
-    return ['M2：我的工单与接单', 'M3：报完成与备件领用', 'M3：缺件标记']
+    return ['M3：报完成与备件领用', 'M3：缺件标记', 'M4：本人工作量统计']
   }
   if (auth.isSupervisor) {
-    return ['M2：本车间报修单查看', 'M3：工单确认 / 驳回', 'M3：补充报修代行审批']
+    return ['M3：工单确认 / 驳回', 'M3：补充报修代行审批', 'M3：本车间故障统计']
   }
-  return ['M2：H5 扫码报修', 'M2：我的报修与撤销', 'M3：补充报修提交']
+  return ['M3：补充报修提交', 'M3：维修进度查看', 'M4：我的报修历史']
 })
 </script>
 
@@ -64,7 +64,7 @@ const todos = computed(() => {
           · 所属车间：{{ auth.deptName }}
         </p>
       </div>
-      <el-tag type="success" effect="plain">M1 已完成 · 下一步 M2</el-tag>
+      <el-tag type="success" effect="plain">M2 已完成 · 下一步 M3</el-tag>
     </div>
 
     <div class="grid">

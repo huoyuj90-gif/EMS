@@ -9,7 +9,7 @@ import lombok.Getter;
 public enum Priority implements CodedEnum {
 
     URGENT("紧急"),
-    NORMAL("普通"),
+    NORMAL("一般"),
     LOW("低");
 
     private final String label;

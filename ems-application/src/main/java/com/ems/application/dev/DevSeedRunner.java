@@ -8,6 +8,8 @@ import com.ems.equipment.entity.EqLocation;
 import com.ems.equipment.mapper.EqCategoryMapper;
 import com.ems.equipment.mapper.EqEquipmentMapper;
 import com.ems.equipment.mapper.EqLocationMapper;
+import com.ems.schedule.entity.SchDuty;
+import com.ems.schedule.mapper.SchDutyMapper;
 import com.ems.system.entity.SysDepartment;
 import com.ems.system.entity.SysDictItem;
 import com.ems.system.entity.SysUser;
@@ -24,6 +26,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 开发期种子数据（幂等，仅在 dev + 数据库模式生效）：
@@ -48,6 +51,7 @@ public class DevSeedRunner implements ApplicationRunner {
     private final EqLocationMapper locationMapper;
     private final EqCategoryMapper categoryMapper;
     private final EqEquipmentMapper equipmentMapper;
+    private final SchDutyMapper dutyMapper;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     @Override
@@ -56,6 +60,7 @@ public class DevSeedRunner implements ApplicationRunner {
             seedUsers();
             seedEquipmentMaster();
             seedDicts();
+            seedDutyPlan();
         } catch (Exception ex) {
             log.warn("[dev-seed] 初始化跳过（数据库不可用或结构缺失）", ex);
         }
@@ -202,6 +207,44 @@ public class DevSeedRunner implements ApplicationRunner {
                 "ST-2000", "阿特拉斯", LocalDate.of(2023, 8, 21), EquipmentStatus.RUNNING);
 
         log.info("[dev-seed] 设备台账已初始化：1 厂区 / 2 车间 / 3 产线 / 3 分类 / 12 台设备");
+    }
+
+    /**
+     * M2 演示排班：今天起 7 天都排 tech01 / tech02（幂等，已存在则跳过）。
+     * 有排班才有自动派工，AC-06 的轮询示例可直接复现。
+     */
+    private void seedDutyPlan() {
+        SysUser tech01 = userByUsername("tech01");
+        SysUser tech02 = userByUsername("tech02");
+        if (tech01 == null || tech02 == null) {
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        int inserted = 0;
+        for (int i = 0; i < 7; i++) {
+            LocalDate date = today.plusDays(i);
+            for (SysUser tech : List.of(tech01, tech02)) {
+                Long exists = dutyMapper.selectCount(Wrappers.<SchDuty>lambdaQuery()
+                        .eq(SchDuty::getDutyDate, date)
+                        .eq(SchDuty::getTechnicianId, tech.getId()));
+                if (exists != null && exists > 0) {
+                    continue;
+                }
+                SchDuty duty = new SchDuty();
+                duty.setDutyDate(date);
+                duty.setTechnicianId(tech.getId());
+                duty.setRemark("演示排班");
+                duty.setCreatedBy(1L);
+                dutyMapper.insert(duty);
+                inserted++;
+            }
+        }
+        log.info("[dev-seed] 值班排班已就绪：今天起 7 天 tech01/tech02，新增 {} 条", inserted);
+    }
+
+    private SysUser userByUsername(String username) {
+        return userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getUsername, username).last("LIMIT 1"));
     }
 
     private SysDepartment departmentByCode(String code) {

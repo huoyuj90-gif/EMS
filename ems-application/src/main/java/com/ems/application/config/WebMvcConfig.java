@@ -33,7 +33,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .order(1)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns("/api/auth/login", "/api/auth/logout",
-                        "/api/meta/enums", "/api/meta/dicts");
+                        "/api/meta/enums", "/api/meta/dicts", "/api/files/upload");
 
         registry.addInterceptor(roleInterceptor)
                 .order(2)

@@ -7,8 +7,8 @@ import com.ems.common.security.Role;
 import com.ems.repair.dto.RejectDTO;
 import com.ems.repair.dto.SupplementCreateDTO;
 import com.ems.repair.dto.SupplementQuery;
+import com.ems.repair.job.SupplementTimeoutJob;
 import com.ems.repair.service.SupplementService;
-import com.ems.repair.task.SupplementProxyNotifyTask;
 import com.ems.repair.vo.SupplementVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +30,7 @@ import java.util.List;
 public class SupplementController {
 
     private final SupplementService supplementService;
-    private final SupplementProxyNotifyTask proxyNotifyTask;
+    private final SupplementTimeoutJob supplementTimeoutJob;
 
     @PostMapping
     public Result<SupplementVO> create(@RequestBody @Valid SupplementCreateDTO dto) {
@@ -48,13 +48,13 @@ public class SupplementController {
     }
 
     /**
-     * 运维入口：立即执行「补充报修超 4 小时」代行提醒巡检（定时任务每 10 分钟自动执行一次）。
+     * 运维入口：立即执行「补充报修超 4 小时」超时巡检（定时任务每 30 分钟自动执行一次）。
      * 返回本次发出提醒的补充报修单数。
      */
-    @PostMapping("/proxy-notify")
+    @PostMapping("/timeout-notify")
     @RequireRole(Role.ADMIN)
-    public Result<Integer> proxyNotify() {
-        return Result.ok(proxyNotifyTask.notifyOverdue());
+    public Result<Integer> timeoutNotify() {
+        return Result.ok(supplementTimeoutJob.notifyOverdue());
     }
 
     @GetMapping("/{id}")

@@ -16,6 +16,7 @@ const viewRegistry: Record<string, RouteRecordRaw['component']> = {
   'spare-usages': () => import('@/views/spare/UsageListView.vue'),
   'spare-logs': () => import('@/views/spare/StockLogView.vue'),
   schedule: () => import('@/views/schedule/ScheduleView.vue'),
+  'stat-report': () => import('@/views/stat/StatReportView.vue'),
   'system-users': () => import('@/views/system/UserListView.vue'),
   'system-depts': () => import('@/views/system/DeptView.vue'),
   'system-dicts': () => import('@/views/system/DictView.vue'),

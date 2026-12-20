@@ -143,8 +143,8 @@ export const menuTree: MenuNode[] = [
     name: 'stat-fault',
     title: '统计报表',
     icon: 'TrendCharts',
-    roles: ['EQUIP_MANAGER', 'ADMIN'],
-    milestone: 'M4'
+    component: 'stat-report',
+    roles: ['EQUIP_MANAGER', 'ADMIN']
   }),
   {
     kind: 'group',

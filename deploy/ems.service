@@ -1,0 +1,32 @@
+[Unit]
+Description=EMS 设备维修管理系统后端
+Documentation=file:///opt/ems/docs/部署文档.md
+After=network-online.target mysql.service mysqld.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ems
+Group=ems
+WorkingDirectory=/opt/ems/app
+EnvironmentFile=/etc/ems/ems.env
+ExecStart=/usr/bin/java -Xms512m -Xmx1024m \
+    -Duser.timezone=Asia/Shanghai \
+    -jar /opt/ems/app/ems-application.jar \
+    --spring.profiles.active=prod
+SuccessExitStatus=143
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+
+# 日志交给 journald：journalctl -u ems -f
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ems
+
+# 上传目录与配置文件只读挂载
+ReadWritePaths=/data/ems/uploads /opt/ems/app
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

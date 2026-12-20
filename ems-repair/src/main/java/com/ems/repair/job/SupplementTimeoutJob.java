@@ -1,4 +1,4 @@
-package com.ems.repair.task;
+package com.ems.repair.job;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.ems.repair.entity.RpSupplement;
@@ -14,23 +14,25 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 补充报修代行提醒（《开发文档》6.4 / AC-14）：
+ * 补充报修超时巡检（《04》§10 定时任务表 / 《开发文档》6.4 / AC-14）。
+ * <p>
  * 待同意超过 4 小时仍未处理时，通知本车间主管与全体设备管理员，他们可代主报修人处理。
- * 每 10 分钟巡检一次，同一单只提醒一次（notified_proxy_at 落库去重）。
+ * 每 30 分钟巡检一次，同一单只提醒一次（notified_proxy_at 落库去重，任务重跑不会重复发信）。
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class SupplementProxyNotifyTask {
+public class SupplementTimeoutJob {
 
-    private static final Duration PROXY_THRESHOLD = Duration.ofHours(4);
+    private static final Duration TIMEOUT_THRESHOLD = Duration.ofHours(4);
+    private static final String MSG_TYPE = "SUPPLEMENT_TIMEOUT";
 
     private final RpSupplementMapper supplementMapper;
     private final NotifyService notifyService;
 
-    @Scheduled(cron = "0 */10 * * * *")
+    @Scheduled(cron = "0 */30 * * * *")
     public int notifyOverdue() {
-        LocalDateTime deadline = LocalDateTime.now().minus(PROXY_THRESHOLD);
+        LocalDateTime deadline = LocalDateTime.now().minus(TIMEOUT_THRESHOLD);
         List<RpSupplement> overdue = supplementMapper.selectList(Wrappers.<RpSupplement>lambdaQuery()
                 .eq(RpSupplement::getStatus, "PENDING_APPROVAL")
                 .isNull(RpSupplement::getNotifiedProxyAt)
@@ -42,15 +44,15 @@ public class SupplementProxyNotifyTask {
         for (RpSupplement row : overdue) {
             String content = "补充报修（" + row.getSupplementNo() + "）已超过 4 小时未处理，"
                     + "您可代主报修人同意或拒绝";
-            notifyService.sendToDeptSupervisors(row.getDeptId(), "SUPPLEMENT_PROXY", "补充报修待代行",
+            notifyService.sendToDeptSupervisors(row.getDeptId(), MSG_TYPE, "补充报修超时未处理",
                     content, "SUPPLEMENT", row.getId());
-            notifyService.sendToEquipManagers("SUPPLEMENT_PROXY", "补充报修待代行",
+            notifyService.sendToEquipManagers(MSG_TYPE, "补充报修超时未处理",
                     content, "SUPPLEMENT", row.getId());
             supplementMapper.update(null, Wrappers.<RpSupplement>lambdaUpdate()
                     .eq(RpSupplement::getId, row.getId())
                     .set(RpSupplement::getNotifiedProxyAt, LocalDateTime.now()));
         }
-        log.info("[supplement] 代行提醒已发送 {} 条", overdue.size());
+        log.info("[supplement] 超时提醒已发送 {} 条", overdue.size());
         return overdue.size();
     }
 }

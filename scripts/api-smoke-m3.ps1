@@ -309,10 +309,10 @@ Check 'AC-14 申请人收到拒绝通知' ((Sql "SELECT content FROM nt_message 
 # 超 4 小时未处理 → 代行提醒 + 主管代行
 $s4 = Api POST '/supplements' $TOp1 @{ workOrderId = $w3Id; supplementDesc = '冷却液管路需清洗' }
 Sql "UPDATE rp_supplement SET created_at = NOW() - INTERVAL 5 HOUR WHERE id=$($s4.Data.id);" | Out-Null
-$notifyRun = Api POST '/supplements/proxy-notify' $TA
+$notifyRun = Api POST '/supplements/timeout-notify' $TA
 Check 'AC-14 代行提醒巡检可手动触发' ($notifyRun.Code -eq 0 -and [int]$notifyRun.Data -ge 1) $notifyRun.Raw
-Check 'AC-14 超 4 小时后主管收到代行提醒' ((Sql "SELECT COUNT(*) FROM nt_message WHERE receiver_id=$($U.sup01) AND msg_type='SUPPLEMENT_PROXY' AND ref_id=$($s4.Data.id)") -eq '1')
-Check 'AC-14 超 4 小时后设备管理员收到代行提醒' ((Sql "SELECT COUNT(*) FROM nt_message WHERE receiver_id=$($U.equip) AND msg_type='SUPPLEMENT_PROXY' AND ref_id=$($s4.Data.id)") -ge 1)
+Check 'AC-14 超 4 小时后主管收到代行提醒' ((Sql "SELECT COUNT(*) FROM nt_message WHERE receiver_id=$($U.sup01) AND msg_type='SUPPLEMENT_TIMEOUT' AND ref_id=$($s4.Data.id)") -eq '1')
+Check 'AC-14 超 4 小时后设备管理员收到代行提醒' ((Sql "SELECT COUNT(*) FROM nt_message WHERE receiver_id=$($U.equip) AND msg_type='SUPPLEMENT_TIMEOUT' AND ref_id=$($s4.Data.id)") -ge 1)
 Check 'AC-14 代行提醒只发一次（notified_proxy_at 落库）' ((Sql "SELECT notified_proxy_at IS NOT NULL FROM rp_supplement WHERE id=$($s4.Data.id)") -eq '1')
 $pendSup4 = Api GET '/supplements/pending' $TSup
 Check 'AC-14 主管待办出现可代行单（含超时原因）' (@($pendSup4.Data | Where-Object { $_.id -eq $s4.Data.id -and $_.canApprove -and $_.pendingReason -like '*超 4 小时*' }).Count -eq 1) $pendSup4.Raw

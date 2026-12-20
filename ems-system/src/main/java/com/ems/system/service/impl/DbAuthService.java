@@ -44,10 +44,10 @@ public class DbAuthService implements AuthService {
 
         // 账号不存在与密码错误返回同一提示，避免账号枚举
         if (user == null || !passwordEncoder.matches(dto.getPassword(), user.getPasswordHash())) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "用户名或密码错误");
+            throw new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误");
         }
         if (!user.isEnabled()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "账号已停用，请联系管理员");
+            throw new BizException(ErrorCode.UNAUTHORIZED, "账号已停用，请联系管理员");
         }
 
         LoginUser loginUser = new LoginUser(

@@ -6,6 +6,7 @@ import com.ems.common.exception.BizException;
 import com.ems.common.security.JwtUtil;
 import com.ems.common.security.LoginUser;
 import com.ems.common.security.Role;
+import com.ems.system.service.UserSessionService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -13,6 +14,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.method.HandlerMethod;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -22,7 +24,11 @@ class JwtAuthInterceptorTest {
     private static final String SECRET = "ems-dev-secret-key-should-be-long-enough-32bytes";
 
     private final JwtUtil jwtUtil = new JwtUtil(SECRET, Duration.ofHours(12));
-    private final JwtAuthInterceptor interceptor = new JwtAuthInterceptor(jwtUtil);
+
+    /** 默认会话复核：原样放行（演示模式行为） */
+    private final UserSessionService passthrough = tokenUser -> tokenUser;
+
+    private final JwtAuthInterceptor interceptor = new JwtAuthInterceptor(jwtUtil, passthrough);
 
     @AfterEach
     void tearDown() {
@@ -64,7 +70,28 @@ class JwtAuthInterceptorTest {
     }
 
     @Test
-    void nonControllerHandlerShouldBeIgnored() {
+    void disabledAccountShouldBeRejectedBySessionCheck() throws Exception {
+        String token = jwtUtil.issue(new LoginUser(6L, "sup01", Role.OPERATOR, 1L, true));
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/auth/me");
+        request.addHeader("Authorization", "Bearer " + token);
+
+        AtomicBoolean checked = new AtomicBoolean(false);
+        UserSessionService disabled = tokenUser -> {
+            checked.set(true);
+            throw new BizException(ErrorCode.UNAUTHORIZED, "账号已停用或不存在，请重新登录");
+        };
+        JwtAuthInterceptor guarded = new JwtAuthInterceptor(jwtUtil, disabled);
+
+        assertThatThrownBy(() -> guarded.preHandle(request, new MockHttpServletResponse(), anyHandler()))
+                .isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).getCode())
+                .isEqualTo(ErrorCode.UNAUTHORIZED.getCode());
+        assertThat(checked).isTrue();
+        assertThat(UserContext.get()).isNull();
+    }
+
+    @Test
+    void nonControllerHandlerShouldBeIgnored() throws Exception {
         assertThat(interceptor.preHandle(new MockHttpServletRequest(), new MockHttpServletResponse(), new Object()))
                 .isTrue();
     }

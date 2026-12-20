@@ -53,7 +53,7 @@ service.interceptors.response.use(
   }
 )
 
-export async function get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
+export async function get<T>(url: string, params?: object): Promise<T> {
   const response = await service.get<ApiResult<T>>(url, { params })
   return response.data.data
 }

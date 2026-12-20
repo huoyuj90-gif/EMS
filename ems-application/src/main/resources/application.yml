@@ -13,7 +13,8 @@ spring:
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
-    default-property-inclusion: non_null
+    # 固定输出 null 字段：保证 {code,message,data} 与 activeOrder 等契约字段稳定（《03》4.2）
+    default-property-inclusion: always
   mvc:
     problemdetails:
       enabled: false
@@ -39,6 +40,9 @@ ems:
     expire-hours: 12
   upload:
     dir: ${EMS_UPLOAD_DIR:./uploads}
+  qr:
+    # 二维码内容：H5 扫码报修入口（生产改为对外域名）
+    entry-url: ${EMS_QR_ENTRY_URL:http://localhost:5173/h5/repair}
 
 springdoc:
   swagger-ui:

@@ -9,13 +9,13 @@ const milestones = [
     code: 'M0',
     name: '工程骨架',
     scope: '父 POM + 9 模块、通用层、鉴权拦截、前端脚手架、登录与主布局',
-    status: '进行中'
+    status: '已完成'
   },
   {
     code: 'M1',
     name: '系统管理与设备台账',
     scope: '用户 / 车间 / 字典、位置树、设备台账与二维码、AC-01~03',
-    status: '待启动'
+    status: '已完成'
   },
   {
     code: 'M2',
@@ -39,10 +39,10 @@ const milestones = [
 
 const todos = computed(() => {
   if (auth.isAdmin) {
-    return ['M1：用户与车间 CRUD、字典维护', 'M1：设备台账与二维码', 'M1：/api/meta/enums 枚举下发']
+    return ['M2：报修单与工单列表', 'M2：值班排班与自动派工', 'M4：统计报表与部署']
   }
   if (auth.user?.role === 'EQUIP_MANAGER') {
-    return ['M1：设备台账维护', 'M2：值班排班与人工派工', 'M2：工单超时监控']
+    return ['M2：设备状态与停机登记', 'M2：值班排班与人工派工', 'M2：工单超时监控']
   }
   if (auth.user?.role === 'TECHNICIAN') {
     return ['M2：我的工单与接单', 'M3：报完成与备件领用', 'M3：缺件标记']
@@ -64,7 +64,7 @@ const todos = computed(() => {
           · 所属车间：{{ auth.deptName }}
         </p>
       </div>
-      <el-tag type="success" effect="plain">M0 · 可登录占位</el-tag>
+      <el-tag type="success" effect="plain">M1 已完成 · 下一步 M2</el-tag>
     </div>
 
     <div class="grid">
@@ -96,7 +96,8 @@ const todos = computed(() => {
         <el-table-column prop="scope" label="范围" />
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === '进行中' ? 'warning' : 'info'" effect="plain" size="small">
+            <el-tag :type="row.status === '已完成' ? 'success' : row.status === '进行中' ? 'warning' : 'info'"
+              effect="plain" size="small">
               {{ row.status }}
             </el-tag>
           </template>

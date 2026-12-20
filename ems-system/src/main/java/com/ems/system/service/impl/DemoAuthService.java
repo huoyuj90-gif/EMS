@@ -35,10 +35,10 @@ public class DemoAuthService implements AuthService {
         AuthProperties.DemoUser demoUser = authProperties.getDemoUsers().stream()
                 .filter(u -> Objects.equals(u.getUsername(), dto.getUsername()))
                 .findFirst()
-                .orElseThrow(() -> new BizException(ErrorCode.BAD_REQUEST, "用户名或密码错误"));
+                .orElseThrow(() -> new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误"));
 
         if (!Objects.equals(demoUser.getPassword(), dto.getPassword())) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "用户名或密码错误");
+            throw new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误");
         }
 
         LoginUser loginUser = new LoginUser(

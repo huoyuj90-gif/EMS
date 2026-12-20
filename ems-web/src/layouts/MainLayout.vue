@@ -1,33 +1,23 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { menuRoutes } from '@/router'
+import { useMetaStore } from '@/stores/meta'
+import { menuTree, visibleMenuTree } from '@/router/menus'
 
 const auth = useAuthStore()
+const meta = useMetaStore()
 const router = useRouter()
 const route = useRoute()
 const collapsed = ref(false)
 
-interface MenuItem {
-  path: string
-  title: string
-  icon: string
-}
+/** 侧边栏按角色/主管标记过滤；服务端仍会二次校验 */
+const menus = computed(() => visibleMenuTree(menuTree, auth.user?.role, auth.isSupervisor))
 
-const menus = computed<MenuItem[]>(() =>
-  menuRoutes
-    .filter((item) => {
-      const roles = item.meta?.roles as string[] | undefined
-      if (!roles) return true
-      return auth.user ? roles.includes(auth.user.role) : false
-    })
-    .map((item) => ({
-      path: '/' + item.path,
-      title: String(item.meta?.title ?? ''),
-      icon: String(item.meta?.icon ?? 'Menu')
-    }))
+/** 默认展开全部分组，避免进入隐藏子页（如设备详情）时二级菜单收起 */
+const openedGroups = computed(() =>
+  menus.value.filter((node) => node.kind === 'group').map((node) => node.key),
 )
 
 const currentTitle = computed(() => (route.meta.title as string) || '工作台')
@@ -38,7 +28,16 @@ async function handleCommand(command: string) {
     ElMessage.success('已退出登录')
     void router.replace('/login')
   }
+  if (command === 'profile') {
+    void router.push('/profile')
+  }
 }
+
+onMounted(() => {
+  void meta.ensureLoaded().catch(() => {
+    ElMessage.warning('枚举字典加载失败，部分标签暂时显示原始值')
+  })
+})
 </script>
 
 <template>
@@ -51,15 +50,28 @@ async function handleCommand(command: string) {
       <el-menu
         :collapse="collapsed"
         :default-active="route.path"
+        :default-openeds="openedGroups"
         background-color="#1f2733"
         text-color="#c7cdd6"
         active-text-color="#ffffff"
         router
       >
-        <el-menu-item v-for="item in menus" :key="item.path" :index="item.path">
-          <el-icon><component :is="item.icon" /></el-icon>
-          <template #title>{{ item.title }}</template>
-        </el-menu-item>
+        <template v-for="node in menus" :key="node.kind === 'group' ? node.key : node.path">
+          <el-sub-menu v-if="node.kind === 'group'" :index="node.key">
+            <template #title>
+              <el-icon><component :is="node.icon" /></el-icon>
+              <span>{{ node.title }}</span>
+            </template>
+            <el-menu-item v-for="child in node.children" :key="child.path" :index="child.path">
+              <el-icon><component :is="child.icon" /></el-icon>
+              <template #title>{{ child.title }}</template>
+            </el-menu-item>
+          </el-sub-menu>
+          <el-menu-item v-else :index="node.path">
+            <el-icon><component :is="node.icon" /></el-icon>
+            <template #title>{{ node.title }}</template>
+          </el-menu-item>
+        </template>
       </el-menu>
     </el-aside>
 
@@ -93,7 +105,8 @@ async function handleCommand(command: string) {
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item disabled>所属车间：{{ auth.deptName }}</el-dropdown-item>
-                <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item divided command="profile">个人中心 / 修改密码</el-dropdown-item>
+                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>

@@ -72,7 +72,7 @@ powershell -ExecutionPolicy Bypass -File scripts/db-stop.ps1    # 停止
 
 **认证模式**：dev 默认 `db`（查 `sys_user` + BCrypt）。想跳过数据库演示，设 `EMS_AUTH_MODE=demo`，用 `application-dev.yml` 里的 7 个演示账号。
 
-首次以 `db` 模式启动会自动写入最小种子（2 个车间 + 维修班组 + 7 个账号，`DevSeedRunner`，幂等）；完整演示数据（设备、备件、排班、历史工单）属 M4 的 T56。
+首次以 `db` 模式启动会自动写入幂等种子（`DevSeedRunner`）：3 个车间、7 个账号、1 个厂区 / 2 个车间位置 / 3 条产线、3 个设备分类、12 台设备、8 条业务字典（故障类型 / 备件单位）。完整演示数据（备件、排班、历史工单）属 M4 的 T56。
 
 ### 3. 前端
 
@@ -101,9 +101,34 @@ npm run build   # 产物 dist/，生产由 Nginx 托管
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
 | M0 工程骨架 | 已完成 | 9 个 Maven 模块、通用层与单测、JWT 拦截与 `@RequireRole`、前端脚手架、登录与主布局 |
-| M1 系统管理与设备台账 | 待启动 | AC-01~03 |
+| M1 系统管理与设备台账 | 已完成 | 用户/车间/字典 CRUD、停用账号即时失效、`/api/meta/*`、三级位置树、设备分类、设备台账 + 二维码 + 扫码、设备状态接口；AC-01~03 实测 68/68 通过 |
 | M2 报修与工单 | 待启动 | AC-04~08 |
 | M3 备件与补充报修 | 待启动 | AC-09~15 |
 | M4 报表与部署 | 待启动 | AC-16~19 |
 
-M0 的认证有两种模式：`EMS_AUTH_MODE=demo`（默认，dev，用 `application-dev.yml` 里的演示账号，不查库）与 `db`（查 `sys_user` + BCrypt）。生产 profile 强制 `db`，避免绕过数据库鉴权。
+M0 的认证有两种模式：`EMS_AUTH_MODE=demo`（用 `application-dev.yml` 里的演示账号，不查库）与 `db`（查 `sys_user` + BCrypt）。`application-dev.yml` 默认 `db`；生产 profile 强制 `db`，避免绕过数据库鉴权。
+
+## M1 验收
+
+后端与前端都起好后，跑接口验收脚本（pwsh 7，需 `-BaseUrl` 可指向其他环境）：
+
+```powershell
+pwsh -NoProfile -File scripts/api-smoke.ps1
+# 全量输出逐条 [PASS]/[FAIL]，最后一行汇总，失败时退出码非 0
+```
+
+覆盖 AC-01（账号与权限）、AC-02（数据范围）、AC-03（位置树 / 设备台账 / 二维码 / 扫码），外加用户、车间、字典 CRUD 与 `/api/meta/*` 契约，共 68 个断言。脚本自带清理：临时设备、位置、分类、用户、字典项在结束时删除。
+
+M1 前端页面（菜单按角色动态生成，见 `ems-web/src/router/menus.ts`）：
+
+| 路由 | 页面 | 可见角色 |
+|---|---|---|
+| `/equipment/list`、`/equipment/:id` | 设备列表、设备详情（含二维码） | 全部（数据范围受限） |
+| `/equipment/location` | 位置管理（厂区 → 车间 → 产线三级树表） | ADMIN、EQUIP_MANAGER |
+| `/equipment/category` | 设备分类 | ADMIN、EQUIP_MANAGER |
+| `/system/users` | 用户管理 | ADMIN |
+| `/system/depts` | 车间管理 | ADMIN |
+| `/system/dicts` | 数据字典 | ADMIN |
+| `/profile` | 个人中心 / 修改密码 | 全部 |
+
+设备维护（新增 / 编辑 / 状态流转 / 删除 / 二维码下载）仅对 `EQUIP_MANAGER` 开放，ADMIN 为只读，与《05》§4 的可见性矩阵一致。

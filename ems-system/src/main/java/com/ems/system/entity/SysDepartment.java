@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
+import java.time.LocalDateTime;
+
 /**
  * 车间 / 部门（sys_department）。code 唯一，软删除后编码不可复用。
  */
@@ -26,4 +28,8 @@ public class SysDepartment {
 
     @TableLogic
     private Integer deleted;
+
+    private LocalDateTime createdAt;
+
+    private LocalDateTime updatedAt;
 }

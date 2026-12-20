@@ -1,60 +1,38 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { menuLeaves, type MenuLeaf } from './menus'
 
-/**
- * 路由与菜单。M0 只交付工作台；其余入口按《05 页面与交互设计》1.1 预置，
- * 用占位页承接并标注所属里程碑，避免点空。
- */
-export const menuRoutes: RouteRecordRaw[] = [
-  {
-    path: 'dashboard',
-    name: 'dashboard',
-    component: () => import('@/views/DashboardView.vue'),
-    meta: { title: '工作台', icon: 'HomeFilled' }
-  },
-  {
-    path: 'equipment/list',
-    name: 'equipment-list',
-    component: () => import('@/views/PlaceholderView.vue'),
-    meta: { title: '设备台账', icon: 'Cpu', milestone: 'M1' }
-  },
-  {
-    path: 'repair/list',
-    name: 'repair-list',
-    component: () => import('@/views/PlaceholderView.vue'),
-    meta: { title: '报修单', icon: 'Tickets', milestone: 'M2' }
-  },
-  {
-    path: 'workorder/list',
-    name: 'workorder-list',
-    component: () => import('@/views/PlaceholderView.vue'),
-    meta: { title: '工单管理', icon: 'Tools', milestone: 'M2' }
-  },
-  {
-    path: 'schedule',
-    name: 'schedule',
-    component: () => import('@/views/PlaceholderView.vue'),
-    meta: { title: '值班排班', icon: 'Calendar', milestone: 'M2' }
-  },
-  {
-    path: 'spare/parts',
-    name: 'spare-parts',
-    component: () => import('@/views/PlaceholderView.vue'),
-    meta: { title: '备件台账', icon: 'Box', milestone: 'M3' }
-  },
-  {
-    path: 'stat/fault',
-    name: 'stat-fault',
-    component: () => import('@/views/PlaceholderView.vue'),
-    meta: { title: '统计报表', icon: 'DataLine', milestone: 'M4' }
-  },
-  {
-    path: 'system/users',
-    name: 'system-users',
-    component: () => import('@/views/PlaceholderView.vue'),
-    meta: { title: '系统管理', icon: 'Setting', milestone: 'M1', roles: ['ADMIN'] }
+/** 组件注册表：menus.ts 只描述菜单，具体视图在此绑定，避免两处维护路径 */
+const viewRegistry: Record<string, RouteRecordRaw['component']> = {
+  dashboard: () => import('@/views/DashboardView.vue'),
+  'equipment-list': () => import('@/views/equipment/EquipmentListView.vue'),
+  'equipment-location': () => import('@/views/equipment/LocationView.vue'),
+  'equipment-category': () => import('@/views/equipment/CategoryView.vue'),
+  'system-users': () => import('@/views/system/UserListView.vue'),
+  'system-depts': () => import('@/views/system/DeptView.vue'),
+  'system-dicts': () => import('@/views/system/DictView.vue'),
+  profile: () => import('@/views/ProfileView.vue')
+}
+
+const placeholder = () => import('@/views/PlaceholderView.vue')
+
+/** 菜单路由：与《05》1.1 一一对应，未交付页面落到占位页并标注里程碑 */
+function toRoute(item: MenuLeaf): RouteRecordRaw {
+  return {
+    path: item.path.replace(/^\//, ''),
+    name: item.name,
+    component: (item.component ? viewRegistry[item.component] : undefined) ?? placeholder,
+    meta: {
+      title: item.title,
+      icon: item.icon,
+      roles: item.roles,
+      supervisorOnly: item.supervisorOnly,
+      milestone: item.milestone
+    }
   }
-]
+}
+
+export const menuRoutes: RouteRecordRaw[] = menuLeaves.map(toRoute)
 
 const routes: RouteRecordRaw[] = [
   {
@@ -67,7 +45,15 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),
     redirect: '/dashboard',
-    children: menuRoutes
+    children: [
+      ...menuRoutes,
+      {
+        path: 'equipment/:id(\\d+)',
+        name: 'equipment-detail',
+        component: () => import('@/views/equipment/EquipmentDetailView.vue'),
+        meta: { title: '设备详情' }
+      }
+    ]
   },
   {
     path: '/:pathMatch(.*)*',
@@ -106,6 +92,9 @@ router.beforeEach(async (to) => {
 
   const allowedRoles = to.meta.roles as string[] | undefined
   if (allowedRoles && auth.user && !allowedRoles.includes(auth.user.role)) {
+    return { path: '/dashboard' }
+  }
+  if (to.meta.supervisorOnly && auth.user && !auth.user.isSupervisor) {
     return { path: '/dashboard' }
   }
 

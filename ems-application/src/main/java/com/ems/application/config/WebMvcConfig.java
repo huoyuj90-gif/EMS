@@ -32,7 +32,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
         registry.addInterceptor(jwtAuthInterceptor)
                 .order(1)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/login", "/api/auth/logout");
+                .excludePathPatterns("/api/auth/login", "/api/auth/logout",
+                        "/api/meta/enums", "/api/meta/dicts");
 
         registry.addInterceptor(roleInterceptor)
                 .order(2)

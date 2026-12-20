@@ -20,4 +20,6 @@ public class WorkOrderActionVO {
     private String assigneeName;
     private Boolean overdue;
     private Integer version;
+    /** 报完成时返回的重算停机分钟数（其余动作 null） */
+    private Integer downtimeMinutes;
 }

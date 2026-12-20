@@ -18,12 +18,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 站内信实现，接收人仍按「启用 + 角色」实时查库，避免给已停用账号发信。
+ * 站内信实现（T42）：接收人按「启用 + 角色」实时查库，写库统一延后到 afterCommit。
  */
 @Slf4j
 @Service
@@ -34,35 +36,45 @@ public class NotifyServiceImpl implements NotifyService {
     private final SysUserMapper userMapper;
 
     @Override
-    @Transactional
-    public void send(List<Long> receiverIds, String msgType, String title, String content, String refType, Long refId) {
+    public void send(List<Long> receiverIds, String msgType, String title, String content,
+                     String refType, Long refId) {
         if (receiverIds == null || receiverIds.isEmpty()) {
             return;
         }
-        for (Long receiverId : receiverIds.stream().distinct().toList()) {
-            NtMessage message = new NtMessage();
-            message.setReceiverId(receiverId);
-            message.setMsgType(msgType);
-            message.setTitle(title);
-            message.setContent(content);
-            message.setRefType(refType);
-            message.setRefId(refId);
-            message.setIsRead(0);
-            messageMapper.insert(message);
+        List<Long> targets = receiverIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (targets.isEmpty()) {
+            return;
         }
-        log.info("[notify] {} -> {} 人：{}", msgType, receiverIds.size(), title);
+        Runnable task = () -> doSend(targets, msgType, title, content, refType, refId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
+        }
     }
 
     @Override
-    @Transactional
     public void sendToEquipManagers(String msgType, String title, String content, String refType, Long refId) {
-        List<Long> ids = userMapper.selectList(Wrappers.<SysUser>lambdaQuery()
-                        .eq(SysUser::getRole, Role.EQUIP_MANAGER.name())
-                        .eq(SysUser::getStatus, 1))
-                .stream()
-                .map(SysUser::getId)
-                .toList();
-        send(ids, msgType, title, content, refType, refId);
+        send(enabledIds(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getRole, Role.EQUIP_MANAGER.name())), msgType, title, content, refType, refId);
+    }
+
+    @Override
+    public void sendToDeptSupervisors(Long deptId, String msgType, String title, String content,
+                                      String refType, Long refId) {
+        if (deptId == null) {
+            return;
+        }
+        send(enabledIds(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getRole, Role.OPERATOR.name())
+                .eq(SysUser::getIsSupervisor, 1)
+                .eq(SysUser::getDeptId, deptId)), msgType, title, content, refType, refId);
     }
 
     @Override
@@ -123,5 +135,29 @@ public class NotifyServiceImpl implements NotifyService {
                 .eq(NtMessage::getIsRead, 0)
                 .set(NtMessage::getIsRead, 1)
                 .set(NtMessage::getReadAt, LocalDateTime.now()));
+    }
+
+    // ------------------------------------------------------------------ 内部
+
+    private void doSend(List<Long> receiverIds, String msgType, String title, String content,
+                        String refType, Long refId) {
+        for (Long receiverId : receiverIds) {
+            NtMessage message = new NtMessage();
+            message.setReceiverId(receiverId);
+            message.setMsgType(msgType);
+            message.setTitle(title);
+            message.setContent(content);
+            message.setRefType(refType);
+            message.setRefId(refId);
+            message.setIsRead(0);
+            messageMapper.insert(message);
+        }
+        log.info("[notify] {} -> {} 人：{}", msgType, receiverIds.size(), title);
+    }
+
+    private List<Long> enabledIds(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysUser> wrapper) {
+        return userMapper.selectList(wrapper.eq(SysUser::getStatus, 1)).stream()
+                .map(SysUser::getId)
+                .toList();
     }
 }

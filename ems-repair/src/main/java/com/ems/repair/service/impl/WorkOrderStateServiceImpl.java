@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.ems.common.api.ErrorCode;
 import com.ems.common.context.UserContext;
 import com.ems.common.enums.EquipmentStatus;
+import com.ems.common.enums.Priority;
 import com.ems.common.enums.RequestStatus;
 import com.ems.common.enums.SupplementStatus;
 import com.ems.common.enums.WorkOrderAction;
@@ -16,6 +17,9 @@ import com.ems.equipment.mapper.EqEquipmentMapper;
 import com.ems.equipment.service.EquipmentStatusService;
 import com.ems.repair.dto.AssignDTO;
 import com.ems.repair.dto.CancelDTO;
+import com.ems.repair.dto.CompleteDTO;
+import com.ems.repair.dto.PriorityDTO;
+import com.ems.repair.dto.ShortageDTO;
 import com.ems.repair.entity.RpRequest;
 import com.ems.repair.entity.RpSupplement;
 import com.ems.repair.entity.RpWorkOrder;
@@ -27,6 +31,7 @@ import com.ems.repair.mapper.RpWorkOrderLogMapper;
 import com.ems.repair.mapper.RpWorkOrderMapper;
 import com.ems.repair.service.NotifyService;
 import com.ems.repair.service.WorkOrderStateService;
+import com.ems.repair.support.RepairSupport;
 import com.ems.system.entity.SysUser;
 import com.ems.system.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +39,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -114,6 +120,177 @@ public class WorkOrderStateServiceImpl implements WorkOrderStateService {
         writeLog(order.getId(), WorkOrderAction.ACCEPT, WorkOrderStatus.ASSIGNED.name(),
                 WorkOrderStatus.IN_PROGRESS.name(), user.userId(), null);
         log.info("[work-order] {} 已被技术员 {} 接单", order.getOrderNo(), user.userId());
+        return order;
+    }
+
+    @Override
+    @Transactional
+    public RpWorkOrder complete(Long orderId, CompleteDTO dto) {
+        RpWorkOrder order = requireOrder(orderId);
+        LoginUser user = UserContext.require();
+        requireStatus(order, WorkOrderStatus.IN_PROGRESS, WorkOrderAction.COMPLETE);
+        if (!user.isTechnician() || !user.userId().equals(order.getAssigneeId())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权操作他人的工单");
+        }
+        RpRequest request = order.getRequestId() == null ? null : requestMapper.selectById(order.getRequestId());
+        boolean downtime = request != null && request.downtimeOn();
+        LocalDateTime now = LocalDateTime.now();
+        Integer downtimeMinutes = 0;
+        LocalDateTime recovery = dto.getRecoveryTime();
+        if (downtime) {
+            if (recovery == null) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "该工单勾选了设备停机，请填写设备恢复时间");
+            }
+            if (request.getDowntimeStart() != null && recovery.isBefore(request.getDowntimeStart())) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "设备恢复时间不能早于停机开始时间");
+            }
+            if (recovery.isAfter(now)) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "设备恢复时间不能晚于当前时间");
+            }
+            if (request.getDowntimeStart() != null) {
+                downtimeMinutes = (int) Duration.between(request.getDowntimeStart(), recovery).toMinutes();
+            }
+        }
+
+        order.setStatus(WorkOrderStatus.WAITING_CONFIRM.name());
+        order.setCompletedAt(now);
+        order.setFaultCause(dto.getFaultCause().trim());
+        order.setRepairAction(dto.getRepairAction().trim());
+        order.setWorkHours(dto.getWorkHours());
+        order.setRecoveryTime(downtime ? recovery : null);
+        order.setDowntimeMinutes(downtimeMinutes);
+        updateOrConflict(order);
+
+        String equipmentName = equipmentName(order.getEquipmentId());
+        notifyService.sendToDeptSupervisors(order.getDeptId(), "ORDER_COMPLETED", "维修完成待确认",
+                "设备 " + equipmentName + " 维修完成，待您确认（" + order.getOrderNo() + "）",
+                "WORK_ORDER", order.getId());
+        notifyService.sendToEquipManagers("ORDER_COMPLETED", "维修完成待确认",
+                "设备 " + equipmentName + " 维修完成，待您确认（" + order.getOrderNo() + "）",
+                "WORK_ORDER", order.getId());
+        writeLog(order.getId(), WorkOrderAction.COMPLETE, WorkOrderStatus.IN_PROGRESS.name(),
+                WorkOrderStatus.WAITING_CONFIRM.name(), user.userId(),
+                "工时 " + order.getWorkHours() + " 小时" + (downtime ? "，停机 " + downtimeMinutes + " 分钟" : ""));
+        log.info("[work-order] {} 报完成，停机 {} 分钟", order.getOrderNo(), downtimeMinutes);
+        return order;
+    }
+
+    @Override
+    @Transactional
+    public RpWorkOrder confirm(Long orderId, String remark) {
+        RpWorkOrder order = requireOrder(orderId);
+        LoginUser user = UserContext.require();
+        requireStatus(order, WorkOrderStatus.WAITING_CONFIRM, WorkOrderAction.CONFIRM);
+        requireConfirmer(user, order);
+
+        LocalDateTime now = LocalDateTime.now();
+        order.setStatus(WorkOrderStatus.CLOSED.name());
+        order.setConfirmedAt(now);
+        order.setClosedAt(now);
+        updateOrConflict(order);
+
+        // 锁释放 + 人工维修标记清零 + 设备状态重算（同一事务，见《04》第 6 节）
+        lockMapper.deleteById(order.getEquipmentId());
+        equipmentMapper.update(null, Wrappers.<EqEquipment>lambdaUpdate()
+                .eq(EqEquipment::getId, order.getEquipmentId())
+                .set(EqEquipment::getManualMaintenance, 0));
+        equipmentStatusService.recalc(order.getEquipmentId());
+        invalidateSupplements(order.getId(), "工单已关闭");
+
+        RpRequest request = order.getRequestId() == null ? null : requestMapper.selectById(order.getRequestId());
+        if (request != null) {
+            notifyService.send(List.of(request.getReporterId()), "ORDER_CLOSED", "报修已关闭",
+                    "您报修的设备 " + equipmentName(order.getEquipmentId()) + " 已修复关闭（" + order.getOrderNo() + "）",
+                    "WORK_ORDER", order.getId());
+        }
+        writeLog(order.getId(), WorkOrderAction.CONFIRM, WorkOrderStatus.WAITING_CONFIRM.name(),
+                WorkOrderStatus.CLOSED.name(), user.userId(), remark);
+        log.info("[work-order] {} 已确认关闭，操作人 {}", order.getOrderNo(), user.userId());
+        return order;
+    }
+
+    @Override
+    @Transactional
+    public RpWorkOrder reject(Long orderId, String reason) {
+        RpWorkOrder order = requireOrder(orderId);
+        LoginUser user = UserContext.require();
+        requireStatus(order, WorkOrderStatus.WAITING_CONFIRM, WorkOrderAction.REJECT);
+        requireConfirmer(user, order);
+        if (reason == null || reason.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请填写驳回原因");
+        }
+
+        order.setStatus(WorkOrderStatus.IN_PROGRESS.name());
+        order.setRejectCount((order.getRejectCount() == null ? 0 : order.getRejectCount()) + 1);
+        order.setRejectReason(reason.trim());
+        updateOrConflict(order);
+
+        if (order.getAssigneeId() != null) {
+            notifyService.send(List.of(order.getAssigneeId()), "ORDER_REJECTED", "工单被驳回",
+                    "工单 " + order.getOrderNo() + "（设备 " + equipmentName(order.getEquipmentId())
+                            + "）被驳回：" + reason.trim(),
+                    "WORK_ORDER", order.getId());
+        }
+        writeLog(order.getId(), WorkOrderAction.REJECT, WorkOrderStatus.WAITING_CONFIRM.name(),
+                WorkOrderStatus.IN_PROGRESS.name(), user.userId(), reason.trim());
+        log.info("[work-order] {} 被驳回：{}", order.getOrderNo(), reason);
+        return order;
+    }
+
+    @Override
+    @Transactional
+    public RpWorkOrder shortage(Long orderId, ShortageDTO dto) {
+        RpWorkOrder order = requireOrder(orderId);
+        LoginUser user = UserContext.require();
+        WorkOrderStatus current = statusOf(order);
+        if (current != WorkOrderStatus.IN_PROGRESS && current != WorkOrderStatus.WAITING_CONFIRM) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "当前工单状态为「" + current.getLabel() + "」，无法执行「缺件标记」");
+        }
+        if (!user.isTechnician() || !user.userId().equals(order.getAssigneeId())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权操作他人的工单");
+        }
+        boolean flag = Boolean.TRUE.equals(dto.getFlag());
+        order.setShortageFlag(flag ? 1 : 0);
+        updateOrConflict(order);
+
+        String equipmentName = equipmentName(order.getEquipmentId());
+        if (flag) {
+            notifyService.sendToEquipManagers("ORDER_SHORTAGE", "工单缺件待补",
+                    "工单 " + order.getOrderNo() + "（设备 " + equipmentName + "）标记缺件："
+                            + (hasText(dto.getRemark()) ? dto.getRemark() : "待补充备件"),
+                    "WORK_ORDER", order.getId());
+        }
+        writeLog(order.getId(), WorkOrderAction.SHORTAGE, current.name(), current.name(), user.userId(),
+                (flag ? "标记缺件" : "取消缺件标记") + (hasText(dto.getRemark()) ? "：" + dto.getRemark() : ""));
+        log.info("[work-order] {} 缺件标记 -> {}", order.getOrderNo(), flag);
+        return order;
+    }
+
+    @Override
+    @Transactional
+    public RpWorkOrder updatePriority(Long orderId, PriorityDTO dto) {
+        RpWorkOrder order = requireOrder(orderId);
+        LoginUser user = UserContext.require();
+        requireManager(user);
+        WorkOrderStatus current = statusOf(order);
+        if (current.isTerminal()) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "当前工单状态为「" + current.getLabel() + "」，无法执行「调整优先级」");
+        }
+        String priority = dto.getPriority() == null ? "" : dto.getPriority().trim().toUpperCase();
+        try {
+            Priority.valueOf(priority);
+        } catch (IllegalArgumentException ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "优先级非法：" + dto.getPriority());
+        }
+        String from = order.getPriority();
+        order.setPriority(priority);
+        updateOrConflict(order);
+        writeLog(order.getId(), WorkOrderAction.PRIORITY_CHANGE, current.name(), current.name(), user.userId(),
+                "优先级 " + RepairSupport.priorityLabel(from) + " → " + RepairSupport.priorityLabel(priority)
+                        + (hasText(dto.getReason()) ? "：" + dto.getReason() : ""));
+        log.info("[work-order] {} 优先级 {} -> {}", order.getOrderNo(), from, priority);
         return order;
     }
 
@@ -213,8 +390,8 @@ public class WorkOrderStateServiceImpl implements WorkOrderStateService {
                 .set(RpSupplement::getStatus, SupplementStatus.INVALID.name()));
         for (RpSupplement supplement : pending) {
             notifyService.send(List.of(supplement.getApplicantId()), "SUPPLEMENT_INVALID", "补充报修已失效",
-                    "原工单已取消，您的补充报修（" + supplement.getSupplementNo() + "）已失效，可重新报修"
-                            + (hasText(reason) ? "（原因：" + reason + "）" : ""),
+                    "原工单已结束" + (hasText(reason) ? "（" + reason + "）" : "")
+                            + "，您的补充报修（" + supplement.getSupplementNo() + "）已失效，可重新报修",
                     "SUPPLEMENT", supplement.getId());
         }
     }
@@ -247,6 +424,20 @@ public class WorkOrderStateServiceImpl implements WorkOrderStateService {
         if (!user.isEquipManager()) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅设备管理员可派工或转派");
         }
+    }
+
+    /** 确认人：本车间主管、设备管理员、系统管理员（《03》6.2 / 6.3 跨车间 403）。 */
+    private void requireConfirmer(LoginUser user, RpWorkOrder order) {
+        if (user.isEquipManager() || user.isAdmin()) {
+            return;
+        }
+        if (user.supervisor()) {
+            if (order.getDeptId() != null && order.getDeptId().equals(user.deptId())) {
+                return;
+            }
+            throw new BizException(ErrorCode.FORBIDDEN, "无权确认其他车间的工单");
+        }
+        throw new BizException(ErrorCode.FORBIDDEN, "仅本车间主管或设备管理员可确认/驳回工单");
     }
 
     private SysUser requireTechnician(Long userId, Long currentAssigneeId) {

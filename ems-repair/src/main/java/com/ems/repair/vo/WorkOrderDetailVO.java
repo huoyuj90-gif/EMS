@@ -104,10 +104,14 @@ public class WorkOrderDetailVO {
     public static class UsageRow {
         private Long id;
         private Long partId;
+        private String partNo;
         private String partName;
+        private String spec;
+        private String unit;
         private Integer quantity;
         private java.math.BigDecimal unitPrice;
         private java.math.BigDecimal amount;
+        private String usedByName;
         private LocalDateTime usedAt;
     }
 

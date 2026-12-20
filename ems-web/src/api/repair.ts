@@ -1,4 +1,4 @@
-import { get, post } from './request'
+import { get, post, put } from './request'
 import type { PageResult } from '@/types/meta'
 import type {
   NotificationRow,
@@ -68,9 +68,46 @@ export function cancelWorkOrder(
   return post<WorkOrderAction>(`/work-orders/${id}/cancel`, payload)
 }
 
+/** 《03》6.2 报完成：故障原因/处理措施各 ≥5 字，工时 ∈ (0,720]，停机工单必须给恢复时间 */
+export function completeWorkOrder(
+  id: number,
+  payload: {
+    faultCause: string
+    repairAction: string
+    workHours: number
+    recoveryTime?: string
+  }
+): Promise<WorkOrderAction> {
+  return post<WorkOrderAction>(`/work-orders/${id}/complete`, payload)
+}
+
+export function confirmWorkOrder(id: number, remark?: string): Promise<WorkOrderAction> {
+  return post<WorkOrderAction>(`/work-orders/${id}/confirm`, { remark })
+}
+
+export function rejectWorkOrder(id: number, reason: string): Promise<WorkOrderAction> {
+  return post<WorkOrderAction>(`/work-orders/${id}/reject`, { reason })
+}
+
+export function shortageWorkOrder(id: number, flag: boolean, remark?: string): Promise<WorkOrderAction> {
+  return post<WorkOrderAction>(`/work-orders/${id}/shortage`, { flag, remark })
+}
+
+export function updateWorkOrderPriority(
+  id: number,
+  priority: string,
+  reason?: string
+): Promise<WorkOrderAction> {
+  return put<WorkOrderAction>(`/work-orders/${id}/priority`, { priority, reason })
+}
+
 /** 《03》9 站内信 */
-export function fetchNotifications(pageNum = 1, pageSize = 20): Promise<PageResult<NotificationRow>> {
-  return get<PageResult<NotificationRow>>('/notifications', { pageNum, pageSize })
+export function fetchNotifications(
+  pageNum = 1,
+  pageSize = 20,
+  unreadOnly?: boolean
+): Promise<PageResult<NotificationRow>> {
+  return get<PageResult<NotificationRow>>('/notifications', { pageNum, pageSize, unreadOnly })
 }
 
 export function fetchUnreadCount(): Promise<{ count: number }> {

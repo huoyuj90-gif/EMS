@@ -25,6 +25,7 @@ import com.ems.repair.mapper.RpWorkOrderLogMapper;
 import com.ems.repair.mapper.RpWorkOrderMapper;
 import com.ems.repair.service.WorkOrderService;
 import com.ems.repair.support.RepairSupport;
+import com.ems.spare.service.SpareUsageService;
 import com.ems.repair.vo.WorkOrderActionVO;
 import com.ems.repair.vo.WorkOrderDetailVO;
 import com.ems.repair.vo.WorkOrderRowVO;
@@ -64,6 +65,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     private final SysUserMapper userMapper;
     private final SysDepartmentMapper departmentMapper;
     private final EquipmentService equipmentService;
+    private final SpareUsageService usageService;
 
     @Override
     public PageResult<WorkOrderRowVO> page(WorkOrderQuery query) {
@@ -178,7 +180,20 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                         .createdAt(s.getCreatedAt())
                         .photos(RepairSupport.parsePhotos(s.getPhotos()))
                         .build()).toList())
-                .usages(List.of())
+                .usages(usageService.listByWorkOrder(order.getId()).stream()
+                        .map(usage -> WorkOrderDetailVO.UsageRow.builder()
+                                .id(usage.getId())
+                                .partId(usage.getPartId())
+                                .partNo(usage.getPartNo())
+                                .partName(usage.getPartName())
+                                .spec(usage.getSpec())
+                                .unit(usage.getUnit())
+                                .quantity(usage.getQuantity())
+                                .unitPrice(usage.getUnitPrice())
+                                .amount(usage.getAmount())
+                                .usedByName(usage.getUsedByName())
+                                .usedAt(usage.getUsedAt())
+                                .build()).toList())
                 .logs(logs.stream().map(row -> WorkOrderDetailVO.LogRow.builder()
                         .id(row.getId())
                         .action(row.getAction())
@@ -210,6 +225,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
                 .assigneeName(assignee == null ? null : assignee.getRealName())
                 .overdue(RepairSupport.overdue(order, LocalDateTime.now()))
                 .version(order.getVersion())
+                .downtimeMinutes(order.getDowntimeMinutes())
                 .build();
     }
 
@@ -331,6 +347,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     private List<String> allowedActions(RpWorkOrder order, RpRequest request, LoginUser user) {
         List<String> actions = new ArrayList<>();
         WorkOrderStatus status = WorkOrderStatus.valueOf(order.getStatus());
+        boolean assignedToMe = user.userId().equals(order.getAssigneeId());
         if (user.isEquipManager()) {
             if (status == WorkOrderStatus.PENDING) {
                 actions.add(WorkOrderAction.ASSIGN.name());
@@ -338,13 +355,31 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             if (status == WorkOrderStatus.ASSIGNED) {
                 actions.add(WorkOrderAction.REASSIGN.name());
             }
-            if (status != WorkOrderStatus.CLOSED && status != WorkOrderStatus.CANCELLED) {
+            if (!status.isTerminal()) {
                 actions.add(WorkOrderAction.CANCEL.name());
+                actions.add(WorkOrderAction.PRIORITY_CHANGE.name());
+            }
+            if (status == WorkOrderStatus.WAITING_CONFIRM) {
+                actions.add(WorkOrderAction.CONFIRM.name());
+                actions.add(WorkOrderAction.REJECT.name());
             }
         }
-        if (user.isTechnician() && user.userId().equals(order.getAssigneeId())
-                && status == WorkOrderStatus.ASSIGNED) {
-            actions.add(WorkOrderAction.ACCEPT.name());
+        if (user.isTechnician() && assignedToMe) {
+            if (status == WorkOrderStatus.ASSIGNED) {
+                actions.add(WorkOrderAction.ACCEPT.name());
+            }
+            if (status == WorkOrderStatus.IN_PROGRESS) {
+                actions.add(WorkOrderAction.COMPLETE.name());
+                actions.add(WorkOrderAction.SHORTAGE.name());
+            }
+            if (status == WorkOrderStatus.WAITING_CONFIRM) {
+                actions.add(WorkOrderAction.SHORTAGE.name());
+            }
+        }
+        if (status == WorkOrderStatus.WAITING_CONFIRM && user.supervisor()
+                && order.getDeptId() != null && order.getDeptId().equals(user.deptId())) {
+            actions.add(WorkOrderAction.CONFIRM.name());
+            actions.add(WorkOrderAction.REJECT.name());
         }
         boolean reporter = request != null && user.userId().equals(request.getReporterId());
         if (reporter && !user.isEquipManager()

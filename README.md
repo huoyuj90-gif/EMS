@@ -175,3 +175,46 @@ M2 前端页面：
 自动派工口径见《04》第 2 节：当日无值班 → 工单保持 `PENDING` 并给全部设备管理员发站内信；否则在「在手单量最少」的并列集合里按 `sch_dispatch_cursor` 轮询，游标无论是否并列都会推进，人工派工/转派不推进。
 
 演示数据（`DevSeedRunner`）会在启动时补齐「今天起 7 天 tech01 / tech02 值班」，保证首次进入即可复现自动派工。
+
+## M3 验收
+
+```powershell
+pwsh -NoProfile -File scripts/api-smoke-m3.ps1
+# 149 个断言，逐条 [PASS]/[FAIL]；脚本会清空 sp_*、rp_*、站内信、当日游标并重建本周排班（仅供本地 dev 库）
+```
+
+覆盖 AC-09~AC-15：
+
+| 验收项 | 关键断言 |
+|---|---|
+| AC-09 备件与领用 | 台账 CRUD 与 `PJ-` 自增号、低库存筛选（`stockQty <= safetyStock`）、入库 / 盘点调整（调负被拒且库存不变）、流水 before/after 与中文类型、领用金额 = 数量 × 单价、库存不足 400 且不产生领用记录、有领用记录不可删除、缺件标记与设备管理员通知 |
+| AC-10 报完成 | 原因 / 措施 < 5 字、工时 0 / 800、停机单缺恢复时间、恢复时间早于停机开始 / 晚于当前时间均 400；成功后 `WAITING_CONFIRM`、`downtimeMinutes = 恢复时间 − 停机开始`、主管与设备管理员收到通知 |
+| AC-11 确认与驳回 | 驳回不填原因 400；驳回 → `IN_PROGRESS` + `reject_count=1` + 技术员收到原因；确认 → `CLOSED`、锁释放、设备 `RUNNING`、报修人通知、`closed_at/confirmed_at`；缺件工单可关闭且保留 `shortage_flag=1`（缺件关闭）；已关闭不可再流转 |
+| AC-12 撤销与取消 | 已关闭工单再调用报完成 / 确认返回 400 |
+| AC-13 排班 | 非技术员、停用用户、同日重复均 400 |
+| AC-14 补充报修 | 不建工单 / 不新增锁 / 原工单 `status` 与 `assigned_at` 不变；主报修人通知与同意（`MERGED`，进入补充说明区 + 日志 `SUPPLEMENT_MERGE`）；自审 403；撤回仅本人；拒绝原因必填；超 4 小时提醒主管与设备管理员（`SUPPLEMENT_PROXY`，只发一次）；主管 / 设备管理员代行 `is_proxy=1` 且文案标注「代行同意」；主报修人停用时同样可代行；待同意期间原单关闭 → `INVALID` + 申请人通知，设备可正常报修；已并入不可撤回 |
+| AC-15 状态联动 | 勾选停机 → 维修中、未勾选 → 状态不变但占锁、确认关闭 / 未开工取消 → 运行中；有活动工单时停用 / 报废被拒并带工单号；报废不可恢复、不可报修；停用设备不可报修、不可提交补充报修；扫码可见停用状态 |
+
+M3 新增后端接口（前缀 `/api`）：
+
+| 分组 | 接口 |
+|---|---|
+| 备件台账 | `GET /parts`、`GET /parts/{id}`、`POST /parts`、`PUT /parts/{id}`、`DELETE /parts/{id}`、`POST /parts/{id}/stock-adjust`、`GET /parts/{id}/logs` |
+| 备件领用 | `POST /spare-usages`（TECHNICIAN 本人）、`GET /spare-usages`（按数据范围） |
+| 工单动作 | `POST /work-orders/{id}/complete`、`/confirm`、`/reject`、`/shortage`；`PUT /work-orders/{id}/priority`（EQUIP_MANAGER） |
+| 补充报修 | `POST /supplements`、`GET /supplements`、`GET /supplements/pending`、`GET /supplements/{id}`、`POST /supplements/{id}/approve|reject|withdraw`、`POST /supplements/proxy-notify`（ADMIN 运维入口） |
+
+M3 前端页面：
+
+| 路由 | 页面 | 可见角色 |
+|---|---|---|
+| `/spare/parts` | 备件台账：查询 / 低库存筛选、增删改、库存调整（入库 / 盘点）、流水抽屉 | ADMIN（只读）、EQUIP_MANAGER |
+| `/spare/usages` | 备件领用记录：按工单、备件、日期区间查询 | 按数据范围 |
+| `/spare/logs` | 库存流水：备件下拉 + 全量流水 | ADMIN、EQUIP_MANAGER |
+| `/supplement/list` | 补充报修：「待我处理」+ 全部列表、同意 / 拒绝 / 撤回、代行标签 | 按数据范围 |
+| `/workorder/:id` | 详情新增：报完成、领用备件、缺件标记、确认关闭、驳回、调整优先级与备件领用区 | 按操作矩阵 |
+| `/h5/repair` | 补充报修弹窗（说明 + 照片上传） | 登录用户 |
+
+补充报修代行阈值固定 4 小时（《开发文档》附录 A 口径 10），由 `SupplementProxyNotifyTask` 每 10 分钟巡检一次，`notified_proxy_at` 保证同一单只提醒一次；`POST /supplements/proxy-notify` 可手动触发同一逻辑用于验收与运维核对。
+
+通知统一在业务事务 `afterCommit` 落库，避免事务回滚产生幽灵通知；前端 `NotificationBell` 每 60 秒轮询未读数，点击按 `refType` 跳转工单详情或补充报修列表。

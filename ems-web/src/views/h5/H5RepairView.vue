@@ -5,6 +5,7 @@ import { ElMessage, type UploadRequestOptions } from 'element-plus'
 import service from '@/api/request'
 import { scanEquipment } from '@/api/equipment'
 import { submitRepair } from '@/api/repair'
+import { submitSupplement } from '@/api/spare'
 import type { Equipment, ScanResult } from '@/types/equipment'
 import type { RepairSubmitResult } from '@/types/repair'
 
@@ -127,9 +128,66 @@ async function submit() {
   }
 }
 
+// ------------------------------------------------------------------ 补充报修（《03》5.2）
+const supplementVisible = ref(false)
+const supplementSubmitting = ref(false)
+const supplementOrderId = ref<number | null>(null)
+const supplementForm = reactive({ desc: '', photos: [] as string[] })
+
 function goSupplement() {
   const orderId = conflict.value?.activeOrderId ?? activeOrder.value?.id
-  ElMessage.info(`补充报修将在 M3 交付${orderId ? `（工单 ${orderId}）` : ''}`)
+  if (!orderId) {
+    ElMessage.warning('未找到活动工单，请重新扫码')
+    return
+  }
+  supplementOrderId.value = orderId
+  supplementForm.desc = ''
+  supplementForm.photos = []
+  supplementVisible.value = true
+}
+
+async function uploadSupplementPhoto(options: UploadRequestOptions) {
+  const file = options.file
+  if (file.size > 5 * 1024 * 1024) {
+    ElMessage.error('单张照片不能超过 5MB')
+    return
+  }
+  const data = new FormData()
+  data.append('file', file)
+  try {
+    const response = await service.post('/files/upload', data, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+    const url = response.data?.data?.url
+    if (url) {
+      supplementForm.photos.push(url)
+      options.onSuccess?.(response.data)
+    }
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+async function submitSupplementForm() {
+  if (!supplementOrderId.value) return
+  if (supplementForm.desc.trim().length < 5) {
+    ElMessage.warning('补充说明不少于 5 个字符')
+    return
+  }
+  supplementSubmitting.value = true
+  try {
+    await submitSupplement({
+      workOrderId: supplementOrderId.value,
+      supplementDesc: supplementForm.desc.trim(),
+      photos: [...supplementForm.photos]
+    })
+    supplementVisible.value = false
+    ElMessage.success('已提交补充报修，等待主报修人确认')
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    supplementSubmitting.value = false
+  }
 }
 
 onMounted(() => {
@@ -249,6 +307,44 @@ onMounted(() => {
         </section>
       </template>
     </main>
+
+    <el-dialog v-model="supplementVisible" title="提交补充报修" width="92%">
+      <p class="hint">补充报修不会新建工单，也不会重置超时计时；需主报修人同意后并入工单。</p>
+      <el-input
+        v-model="supplementForm.desc"
+        type="textarea"
+        :rows="4"
+        maxlength="1000"
+        show-word-limit
+        placeholder="请补充新发现的故障现象或信息（不少于 5 个字）"
+      />
+      <div class="mt12">
+        <el-upload
+          :show-file-list="false"
+          accept="image/jpeg,image/png"
+          :http-request="uploadSupplementPhoto"
+        >
+          <el-button plain>上传照片</el-button>
+        </el-upload>
+        <div v-if="supplementForm.photos.length" class="photos mt12">
+          <el-image
+            v-for="(url, index) in supplementForm.photos"
+            :key="index"
+            :src="url"
+            :preview-src-list="supplementForm.photos"
+            :initial-index="index"
+            fit="cover"
+            class="photo"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="supplementVisible = false">取消</el-button>
+        <el-button type="primary" :loading="supplementSubmitting" @click="submitSupplementForm">
+          提交
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -361,6 +457,11 @@ onMounted(() => {
 }
 .photo-item {
   position: relative;
+}
+.photos {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .photo {
   width: 72px;

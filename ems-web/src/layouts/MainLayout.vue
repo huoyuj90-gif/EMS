@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useMetaStore } from '@/stores/meta'
 import { menuTree, visibleMenuTree } from '@/router/menus'
+import NotificationBell from '@/components/NotificationBell.vue'
 
 const auth = useAuthStore()
 const meta = useMetaStore()
@@ -85,11 +86,7 @@ onMounted(() => {
         </div>
 
         <div class="header-right">
-          <el-tooltip content="未读通知（M3 交付）" placement="bottom">
-            <el-badge :value="0" :show-zero="false" class="bell">
-              <el-icon size="18"><Bell /></el-icon>
-            </el-badge>
-          </el-tooltip>
+          <NotificationBell />
 
           <el-dropdown trigger="click" @command="handleCommand">
             <span class="user">

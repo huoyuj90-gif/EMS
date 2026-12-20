@@ -96,8 +96,8 @@ export const menuTree: MenuNode[] = [
     name: 'supplement-list',
     title: '补充报修',
     icon: 'DocumentAdd',
-    roles: ['EQUIP_MANAGER', 'ADMIN', 'OPERATOR'],
-    milestone: 'M3'
+    component: 'supplement-list',
+    roles: ['EQUIP_MANAGER', 'ADMIN', 'OPERATOR']
   }),
   leaf({
     path: '/schedule',
@@ -119,22 +119,22 @@ export const menuTree: MenuNode[] = [
         name: 'spare-parts',
         title: '备件台账',
         icon: 'Box',
-        milestone: 'M3'
+        component: 'spare-parts'
       }),
       leaf({
         path: '/spare/usages',
         name: 'spare-usages',
         title: '领用记录',
         icon: 'Tickets',
-        milestone: 'M3'
+        component: 'spare-usages'
       }),
       leaf({
         path: '/spare/logs',
         name: 'spare-logs',
         title: '库存流水',
         icon: 'DataLine',
-        roles: ['EQUIP_MANAGER', 'ADMIN'],
-        milestone: 'M3'
+        component: 'spare-logs',
+        roles: ['EQUIP_MANAGER', 'ADMIN']
       })
     ]
   },

@@ -99,6 +99,7 @@ export interface WorkOrderAction {
   assigneeName?: string | null
   overdue?: boolean
   version: number
+  downtimeMinutes?: number | null
 }
 
 export interface WorkOrderLogRow {

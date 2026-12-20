@@ -14,8 +14,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
         "com.ems.system.mapper",
         "com.ems.equipment.mapper",
         "com.ems.schedule.mapper",
+        "com.ems.spare.mapper",
         "com.ems.repair.mapper"
-        // 后续里程碑按模块追加：spare / stat / pm
+        // 后续里程碑按模块追加：stat / pm
 })
 public class EmsApplication {
 

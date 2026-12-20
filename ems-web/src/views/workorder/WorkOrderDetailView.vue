@@ -9,10 +9,17 @@ import {
   acceptWorkOrder,
   assignWorkOrder,
   cancelWorkOrder,
+  completeWorkOrder,
+  confirmWorkOrder,
   fetchWorkOrderDetail,
-  reassignWorkOrder
+  reassignWorkOrder,
+  rejectWorkOrder,
+  shortageWorkOrder,
+  updateWorkOrderPriority
 } from '@/api/repair'
+import { createUsage, fetchParts } from '@/api/spare'
 import type { WorkOrderDetail } from '@/types/repair'
+import type { PartRow } from '@/types/spare'
 import type { MetaUser } from '@/types/system'
 
 const route = useRoute()
@@ -32,6 +39,18 @@ const canCancel = computed(() => detail.value?.allowedActions.includes('CANCEL')
 const canAssign = computed(() => detail.value?.allowedActions.includes('ASSIGN') ?? false)
 const canReassign = computed(() => detail.value?.allowedActions.includes('REASSIGN') ?? false)
 const canAccept = computed(() => detail.value?.allowedActions.includes('ACCEPT') ?? false)
+const canComplete = computed(() => detail.value?.allowedActions.includes('COMPLETE') ?? false)
+const canConfirm = computed(() => detail.value?.allowedActions.includes('CONFIRM') ?? false)
+const canReject = computed(() => detail.value?.allowedActions.includes('REJECT') ?? false)
+const canShortage = computed(() => detail.value?.allowedActions.includes('SHORTAGE') ?? false)
+const canPriority = computed(() => detail.value?.allowedActions.includes('PRIORITY_CHANGE') ?? false)
+/** 领用备件：仅本人工单且在维修中/待确认（《开发文档》6.9） */
+const canUsePart = computed(
+  () =>
+    auth.user?.role === 'TECHNICIAN' &&
+    detail.value?.assigneeId === auth.user?.id &&
+    ['IN_PROGRESS', 'WAITING_CONFIRM'].includes(detail.value?.status ?? '')
+)
 
 function statusTagType(status?: string): 'success' | 'warning' | 'info' | 'danger' | 'primary' {
   if (status === 'PENDING') return 'info'
@@ -143,6 +162,188 @@ async function submitCancel() {
   }
 }
 
+// ------------------------------------------------------------------ 报完成
+const completeVisible = ref(false)
+const completeForm = reactive({
+  faultCause: '',
+  repairAction: '',
+  workHours: 1,
+  recoveryTime: ''
+})
+
+function openComplete() {
+  completeForm.faultCause = ''
+  completeForm.repairAction = ''
+  completeForm.workHours = 1
+  completeForm.recoveryTime = ''
+  completeVisible.value = true
+}
+
+async function submitComplete() {
+  if (completeForm.faultCause.trim().length < 5) {
+    ElMessage.warning('故障原因不少于 5 个字符')
+    return
+  }
+  if (completeForm.repairAction.trim().length < 5) {
+    ElMessage.warning('处理措施不少于 5 个字符')
+    return
+  }
+  if (!completeForm.workHours || completeForm.workHours <= 0 || completeForm.workHours > 720) {
+    ElMessage.warning('实际工时必须大于 0 且不超过 720 小时')
+    return
+  }
+  if (detail.value?.request.isDowntime && !completeForm.recoveryTime) {
+    ElMessage.warning('该工单勾选了停机，请填写设备恢复时间')
+    return
+  }
+  submitting.value = true
+  try {
+    const result = await completeWorkOrder(id, {
+      faultCause: completeForm.faultCause.trim(),
+      repairAction: completeForm.repairAction.trim(),
+      workHours: Number(completeForm.workHours),
+      recoveryTime: detail.value?.request.isDowntime ? completeForm.recoveryTime : undefined
+    })
+    ElMessage.success(
+      result.downtimeMinutes == null ? '已报完成，等待确认' : `已报完成，停机 ${result.downtimeMinutes} 分钟`
+    )
+    completeVisible.value = false
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 确认 / 驳回
+async function confirm() {
+  try {
+    await ElMessageBox.confirm('确认维修完成并关闭工单？关闭后设备锁将释放。', '确认关闭', {
+      type: 'warning',
+      confirmButtonText: '确认关闭'
+    })
+  } catch {
+    return
+  }
+  try {
+    await confirmWorkOrder(id)
+    ElMessage.success('工单已关闭')
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+const rejectVisible = ref(false)
+const rejectForm = reactive({ reason: '' })
+
+function openReject() {
+  rejectForm.reason = ''
+  rejectVisible.value = true
+}
+
+async function submitReject() {
+  if (!rejectForm.reason.trim()) {
+    ElMessage.warning('请填写驳回原因')
+    return
+  }
+  submitting.value = true
+  try {
+    await rejectWorkOrder(id, rejectForm.reason.trim())
+    ElMessage.success('已驳回，工单回到维修中')
+    rejectVisible.value = false
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 缺件标记
+const shortageVisible = ref(false)
+const shortageForm = reactive({ flag: true, remark: '' })
+
+function openShortage() {
+  shortageForm.flag = !detail.value?.shortage
+  shortageForm.remark = ''
+  shortageVisible.value = true
+}
+
+async function submitShortage() {
+  submitting.value = true
+  try {
+    await shortageWorkOrder(id, shortageForm.flag, shortageForm.remark.trim() || undefined)
+    ElMessage.success(shortageForm.flag ? '已标记缺件，设备管理员将收到提醒' : '已取消缺件标记')
+    shortageVisible.value = false
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 优先级
+const priorityVisible = ref(false)
+const priorityForm = reactive({ priority: 'NORMAL', reason: '' })
+
+function openPriority() {
+  priorityForm.priority = detail.value?.priority ?? 'NORMAL'
+  priorityForm.reason = ''
+  priorityVisible.value = true
+}
+
+async function submitPriority() {
+  submitting.value = true
+  try {
+    await updateWorkOrderPriority(id, priorityForm.priority, priorityForm.reason.trim() || undefined)
+    ElMessage.success('优先级已调整')
+    priorityVisible.value = false
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ------------------------------------------------------------------ 领用备件
+const usageVisible = ref(false)
+const usageParts = ref<PartRow[]>([])
+const usageForm = reactive({ partId: undefined as number | undefined, quantity: 1 })
+
+async function openUsage() {
+  usageForm.partId = undefined
+  usageForm.quantity = 1
+  usageVisible.value = true
+  const page = await fetchParts({ pageNum: 1, pageSize: 100 })
+  usageParts.value = page.list
+}
+
+async function submitUsage() {
+  if (!usageForm.partId) {
+    ElMessage.warning('请选择备件')
+    return
+  }
+  submitting.value = true
+  try {
+    const result = await createUsage({
+      workOrderId: id,
+      partId: usageForm.partId,
+      quantity: Number(usageForm.quantity)
+    })
+    ElMessage.success(`已领用 ${result.partName} × ${result.quantity}，金额 ¥${result.amount}，库存已扣减`)
+    usageVisible.value = false
+    await load()
+  } catch {
+    /* 库存不足等错误由拦截器提示 */
+  } finally {
+    submitting.value = false
+  }
+}
+
 onMounted(async () => {
   await meta.ensureLoaded()
   if (auth.user?.role === 'EQUIP_MANAGER') {
@@ -168,6 +369,14 @@ onMounted(async () => {
             <el-button v-if="canAssign" type="primary" @click="openDispatch('assign')">派工</el-button>
             <el-button v-if="canReassign" type="primary" @click="openDispatch('reassign')">转派</el-button>
             <el-button v-if="canAccept" type="success" @click="accept">接单</el-button>
+            <el-button v-if="canComplete" type="success" @click="openComplete">报完成</el-button>
+            <el-button v-if="canUsePart" type="primary" plain @click="openUsage">领用备件</el-button>
+            <el-button v-if="canShortage" type="warning" plain @click="openShortage">
+              {{ detail.shortage ? '取消缺件标记' : '缺件标记' }}
+            </el-button>
+            <el-button v-if="canConfirm" type="success" @click="confirm">确认关闭</el-button>
+            <el-button v-if="canReject" type="danger" plain @click="openReject">驳回</el-button>
+            <el-button v-if="canPriority" @click="openPriority">调整优先级</el-button>
             <el-button v-if="canCancel" type="danger" plain @click="openCancel">取消工单</el-button>
             <el-button @click="router.push('/workorder/list')">返回列表</el-button>
           </div>
@@ -260,6 +469,23 @@ onMounted(async () => {
       </el-row>
 
       <el-card shadow="never" class="block">
+        <template #header>
+          <span class="block-title">备件领用（{{ detail.usages.length }}）</span>
+        </template>
+        <el-table v-if="detail.usages.length" :data="detail.usages" border stripe size="small">
+          <el-table-column prop="partNo" label="编号" width="110" />
+          <el-table-column prop="partName" label="备件" min-width="140" />
+          <el-table-column prop="spec" label="规格" min-width="120" />
+          <el-table-column prop="quantity" label="数量" width="80" align="right" />
+          <el-table-column prop="unitPrice" label="单价" width="90" align="right" />
+          <el-table-column prop="amount" label="金额" width="100" align="right" />
+          <el-table-column prop="usedByName" label="领用人" width="110" />
+          <el-table-column prop="usedAt" label="领用时间" width="170" />
+        </el-table>
+        <el-empty v-else description="暂无备件领用" :image-size="60" />
+      </el-card>
+
+      <el-card shadow="never" class="block">
         <template #header><span class="block-title">时间线</span></template>
         <el-timeline>
           <el-timeline-item
@@ -312,6 +538,130 @@ onMounted(async () => {
         <template #footer>
           <el-button @click="cancelVisible = false">返回</el-button>
           <el-button type="danger" :loading="submitting" @click="submitCancel">确认取消</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="completeVisible" title="报完成" width="560px">
+        <el-form label-width="100px">
+          <el-form-item label="故障原因" required>
+            <el-input
+              v-model="completeForm.faultCause"
+              type="textarea"
+              :rows="2"
+              maxlength="500"
+              show-word-limit
+              placeholder="不少于 5 个字符，如：主轴前轴承磨损导致异响"
+            />
+          </el-form-item>
+          <el-form-item label="处理措施" required>
+            <el-input
+              v-model="completeForm.repairAction"
+              type="textarea"
+              :rows="3"
+              maxlength="1000"
+              show-word-limit
+              placeholder="不少于 5 个字符，如：更换主轴前轴承并试运行 30 分钟"
+            />
+          </el-form-item>
+          <el-form-item label="实际工时" required>
+            <el-input-number v-model="completeForm.workHours" :min="0.5" :max="720" :step="0.5" :precision="1" />
+            <span class="sub">小时，上限 720</span>
+          </el-form-item>
+          <el-form-item v-if="detail.request.isDowntime" label="设备恢复时间" required>
+            <el-date-picker
+              v-model="completeForm.recoveryTime"
+              type="datetime"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              placeholder="不早于停机开始时间，且不晚于当前时间"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item v-else label="设备恢复时间">
+            <span class="sub">该工单未勾选停机，无需填写</span>
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="completeVisible = false">取消</el-button>
+          <el-button type="primary" :loading="submitting" @click="submitComplete">提交报完成</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="rejectVisible" title="驳回工单" width="460px">
+        <el-form label-width="90px">
+          <el-form-item label="驳回原因" required>
+            <el-input v-model="rejectForm.reason" type="textarea" :rows="3" maxlength="200" show-word-limit />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="rejectVisible = false">取消</el-button>
+          <el-button type="danger" :loading="submitting" @click="submitReject">确认驳回</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="shortageVisible" title="缺件标记" width="460px">
+        <el-form label-width="90px">
+          <el-form-item label="是否缺件">
+            <el-switch v-model="shortageForm.flag" active-text="缺件待补" inactive-text="备件齐全" />
+          </el-form-item>
+          <el-form-item label="说明">
+            <el-input
+              v-model="shortageForm.remark"
+              type="textarea"
+              :rows="2"
+              maxlength="200"
+              show-word-limit
+              placeholder="如：缺少主轴轴承，预计 3 天到货"
+            />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="shortageVisible = false">取消</el-button>
+          <el-button type="warning" :loading="submitting" @click="submitShortage">确定</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="priorityVisible" title="调整优先级" width="460px">
+        <el-form label-width="90px">
+          <el-form-item label="优先级">
+            <el-radio-group v-model="priorityForm.priority">
+              <el-radio value="URGENT">紧急</el-radio>
+              <el-radio value="NORMAL">一般</el-radio>
+              <el-radio value="LOW">低</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="调整原因">
+            <el-input v-model="priorityForm.reason" type="textarea" :rows="2" maxlength="200" show-word-limit />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="priorityVisible = false">取消</el-button>
+          <el-button type="primary" :loading="submitting" @click="submitPriority">确定</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="usageVisible" title="领用备件" width="480px">
+        <el-form label-width="90px">
+          <el-form-item label="备件" required>
+            <el-select v-model="usageForm.partId" filterable placeholder="请选择备件" style="width: 100%">
+              <el-option
+                v-for="part in usageParts"
+                :key="part.id"
+                :label="`${part.name}（库存 ${part.stockQty}）`"
+                :value="part.id"
+                :disabled="part.stockQty <= 0"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="领用数量" required>
+            <el-input-number v-model="usageForm.quantity" :min="1" :step="1" />
+          </el-form-item>
+          <el-form-item label="说明">
+            <span class="sub">领用后立即扣减库存并写库存流水；库存不足会被拒绝</span>
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="usageVisible = false">取消</el-button>
+          <el-button type="primary" :loading="submitting" @click="submitUsage">确认领用</el-button>
         </template>
       </el-dialog>
     </template>
